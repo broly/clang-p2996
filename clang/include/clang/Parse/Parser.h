@@ -927,6 +927,14 @@ private:
   DeclGroupPtrTy ParseExternalDeclaration(ParsedAttributes &DeclAttrs,
                                           ParsedAttributes &DeclSpecAttrs,
                                           ParsingDeclSpec *DS = nullptr);
+  DeclGroupPtrTy ParseExternalDeclarationImpl(ParsedAttributes &DeclAttrs,
+                                              ParsedAttributes &DeclSpecAttrs,
+                                              ParsingDeclSpec *DS);
+
+  /// Parses the declarations that metafunctions queued for namespace scope
+  /// after a class definition ('queue_injection_after_class'). The parsed
+  /// declarations are appended to \p Collected, if not null.
+  void ParseQueuedTrailingInjections(SmallVectorImpl<Decl *> *Collected);
 
   /// Determine whether the current token, if it occurs after a
   /// declarator, continues a declaration or declaration list.
@@ -3422,6 +3430,21 @@ private:
                                    SourceLocation AttrFixitLoc,
                                    ParsedAttributes &Attrs, unsigned TagType,
                                    Decl *TagDecl);
+
+  /// The metaclass function named in 'class(M)', waiting for the class body
+  /// that it applies to.
+  Expr *PendingMetaclassFn = nullptr;
+
+  /// Parses any member declarations queued for injection by metafunctions
+  /// (e.g., from a metaclass or a consteval block) as if they had been written
+  /// at the current position of the class body being parsed.
+  void ParseQueuedMemberInjections(Decl *TagDecl, unsigned TagType,
+                                   AccessSpecifier &CurAS,
+                                   ParsedAttributes &AccessAttrs);
+
+  /// Enters the text of a queued injection as a token stream (followed by an
+  /// end marker and the current token) and makes its first token current.
+  void EnterInjectedTokens(const Sema::MemberInjection &Inj);
 
   /// ParseCXXMemberInitializer - Parse the brace-or-equal-initializer.
   /// Also detect and reject any attempted defaulted/deleted function
@@ -8365,6 +8388,11 @@ private:
   //===--------------------------------------------------------------------===//
   // C++2c: Reflection [P2996]
   ExprResult ParseCXXReflectExpression(SourceLocation OpLoc);
+
+  /// Parses a token sequence '^^{ ... }' (as in P3294), whose '^^' has already
+  /// been consumed, by rewriting it to a call of 'std::meta::__ts_make' having
+  /// a string-valued argument for each piece of the sequence.
+  ExprResult ParseTokenSequenceExpression(SourceLocation OpLoc);
   ExprResult ParseCXXMetafunctionExpression();
 
   bool ParseSpliceSpecifier(bool TryParseSpecialization = false);

@@ -633,6 +633,43 @@ static bool define_encoded_static_string(APValue &Result, ASTContext &C,
                                          ArrayRef<Expr *> Args,
                                          Decl *ContainingDecl);
 
+static bool injection_target(APValue &Result, ASTContext &C, MetaActions &Meta,
+                             EvalFn Evaluator, DiagFn Diagnoser,
+                             bool AllowInjection, QualType ResultTy,
+                             SourceRange Range, ArrayRef<Expr *> Args,
+                             Decl *ContainingDecl);
+
+static bool spelling_of(APValue &Result, ASTContext &C, MetaActions &Meta,
+                        EvalFn Evaluator, DiagFn Diagnoser,
+                        bool AllowInjection, QualType ResultTy,
+                        SourceRange Range, ArrayRef<Expr *> Args,
+                        Decl *ContainingDecl);
+
+static bool inject_members(APValue &Result, ASTContext &C, MetaActions &Meta,
+                EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                Decl *ContainingDecl);
+
+static bool inject_after_class(APValue &Result, ASTContext &C, MetaActions &Meta,
+                EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                Decl *ContainingDecl);
+
+static bool set_member_access(APValue &Result, ASTContext &C, MetaActions &Meta,
+                EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                Decl *ContainingDecl);
+
+static bool make_member_virtual(APValue &Result, ASTContext &C, MetaActions &Meta,
+                EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                Decl *ContainingDecl);
+
+static bool metaclass_requirement_failed(APValue &Result, ASTContext &C, MetaActions &Meta,
+                EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                Decl *ContainingDecl);
+
 static bool offset_of(APValue &Result, ASTContext &C, MetaActions &Meta,
                       EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
                       QualType ResultTy, SourceRange Range,
@@ -972,6 +1009,15 @@ static constexpr Metafunction Metafunctions[] = {
 
   // P3867: define_encoded_static_string
   { Metafunction::MFRK_spliceFromArg, 3, 3, define_encoded_static_string },
+
+  // Metaclass support (not proposed at this time)
+  { Metafunction::MFRK_bool, 3, 3, inject_members },
+  { Metafunction::MFRK_bool, 2, 2, set_member_access },
+  { Metafunction::MFRK_bool, 2, 2, make_member_virtual },
+  { Metafunction::MFRK_bool, 2, 2, metaclass_requirement_failed },
+  { Metafunction::MFRK_metaInfo, 0, 0, injection_target },
+  { Metafunction::MFRK_spliceFromArg, 2, 2, spelling_of },
+  { Metafunction::MFRK_bool, 3, 3, inject_after_class },
 };
 constexpr const unsigned NumMetafunctions = sizeof(Metafunctions) /
                                             sizeof(Metafunction);
@@ -2549,16 +2595,17 @@ bool get_begin_member_decl_of(APValue &Result, ASTContext &C, MetaActions &Meta,
     if (!Meta.EnsureInstantiated(typeDecl, Range))
       return true;
 
-    if (QT->isIncompleteType())
+    // Members of a class that is still being defined can be iterated over
+    // only from within that class (e.g., by a metaclass being applied to it).
+    auto *OpenRD = dyn_cast<CXXRecordDecl>(typeDecl);
+    bool IsOpenClass = OpenRD && OpenRD->isBeingDefined() &&
+                       Meta.CurrentCtx() == OpenRD;
+    if (QT->isIncompleteType() && !IsOpenClass)
       return true;
-      // NOTE(P2996): Uncomment to allow 'members_of' within member
-      // specification.
-      /*
-      if (auto *TD = dyn_cast<TagDecl>(typeDecl); !TD || !TD->isBeingDefined())
-        return true;
-      */
 
-    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(typeDecl))
+    // Don't declare implicit members before the class is complete; the
+    // members the metaclass sees are the ones that were written.
+    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(typeDecl); CXXRD && !IsOpenClass)
       Meta.EnsureDeclarationOfImplicitMembers(CXXRD);
 
     DeclContext *declContext = dyn_cast<DeclContext>(typeDecl);
@@ -6918,6 +6965,14 @@ bool is_accessible(APValue &Result, ASTContext &C, MetaActions &Meta,
   if (!Evaluator(RV, Args[0], true))
     return true;
 
+  // Within a class that is being defined (e.g., by a metaclass being applied
+  // to it), all of its members are accessible.
+  if (RV.isReflectedDecl())
+    if (auto *OpenRD = dyn_cast<CXXRecordDecl>(
+            RV.getReflectedDecl()->getNonTransparentDeclContext());
+        OpenRD && OpenRD->isBeingDefined() && Meta.CurrentCtx() == OpenRD)
+      return SetAndSucceed(Result, makeBool(C, true));
+
   auto validate = [&](Decl *D, CXXRecordDecl *&NamingCls) -> bool {
     auto *DC = dyn_cast<CXXRecordDecl>(D->getNonTransparentDeclContext());
     if (!NamingCls)
@@ -7511,6 +7566,236 @@ bool define_encoded_static_string(APValue &Result, ASTContext &C,
 
   APValue::LValuePathEntry Path[1] = {APValue::LValuePathEntry::ArrayIndex(0)};
   return SetAndSucceed(Result, APValue(StrLit, CharUnits::Zero(), Path, false));
+}
+
+// -----------------------------------------------------------------------------
+// Metaclass support
+// -----------------------------------------------------------------------------
+
+// Reads the 'Len' characters at 'Args[0]' into 'Out'.
+static bool readCharRangeArg(std::string &Out, ASTContext &C, EvalFn Evaluator,
+                             const Expr *PtrArg, const Expr *LenArg) {
+  APValue SizeV;
+  if (!Evaluator(SizeV, const_cast<Expr *>(LenArg), /*ConvertToRValue=*/true))
+    return false;
+  uint64_t Len = SizeV.getInt().getZExtValue();
+
+  APValue DataV;
+  if (!Evaluator(DataV, const_cast<Expr *>(PtrArg), /*ConvertToRValue=*/false))
+    return false;
+
+  Expr::EvalResult Status;
+  return PtrArg->EvaluateCharRangeAsString(Out, Len, DataV, C, Status);
+}
+
+// Returns a reflection of the class that is currently being defined (the one
+// that declarations are injected into), or the null reflection.
+bool injection_target(APValue &Result, ASTContext &C, MetaActions &Meta,
+                      EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                      QualType ResultTy, SourceRange Range,
+                      ArrayRef<Expr *> Args, Decl *ContainingDecl) {
+  if (auto *RD = dyn_cast_or_null<CXXRecordDecl>(Meta.CurrentCtx());
+      RD && RD->isBeingDefined())
+    return SetAndSucceed(Result, makeReflection(C.getTypeDeclType(RD)));
+  return SetAndSucceed(Result, makeReflection(nullptr));
+}
+
+// Returns source text that names the reflected type or entity.
+bool spelling_of(APValue &Result, ASTContext &C, MetaActions &Meta,
+                 EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                 QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                 Decl *ContainingDecl) {
+  APValue RV;
+  if (!Evaluator(RV, Args[1], true))
+    return true;
+  RV = MaybeUnproxy(C, RV, /*Dealias=*/false);
+
+  PrintingPolicy Policy = C.getPrintingPolicy();
+  Policy.FullyQualifiedName = true;
+  Policy.SuppressScope = false;
+
+  std::string Name;
+  llvm::raw_string_ostream OS(Name);
+  switch (RV.getReflectionKind()) {
+  case ReflectionKind::Type:
+    RV.getReflectedType().print(OS, Policy);
+    break;
+  case ReflectionKind::Declaration:
+    if (auto *ND = dyn_cast<NamedDecl>(RV.getReflectedDecl())) {
+      OS << "::";
+      ND->printQualifiedName(OS, Policy);
+    }
+    break;
+  case ReflectionKind::Namespace:
+    if (auto *ND = dyn_cast<NamedDecl>(RV.getReflectedNamespace())) {
+      OS << "::";
+      ND->printQualifiedName(OS, Policy);
+    }
+    break;
+  case ReflectionKind::Template:
+    if (const TemplateDecl *TD = RV.getReflectedTemplate().getAsTemplateDecl()) {
+      OS << "::";
+      TD->printQualifiedName(OS, Policy);
+    }
+    break;
+  default:
+    break;
+  }
+  OS.flush();
+  if (Name.empty() || Name == "::")
+    return Diagnoser(Range.getBegin(), diag::metafn_cannot_spell)
+        << DescriptionOf(RV) << Range;
+
+  Expr *StrLit = makeStrLiteral(Name, C, /*Utf8=*/false);
+  APValue::LValuePathEntry Path[1] = {APValue::LValuePathEntry::ArrayIndex(0)};
+  return SetAndSucceed(Result,
+                       APValue(StrLit, CharUnits::Zero(), Path, false));
+}
+
+bool inject_members(APValue &Result, ASTContext &C, MetaActions &Meta,
+                    EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                    QualType ResultTy, SourceRange Range, ArrayRef<Expr *> Args,
+                    Decl *ContainingDecl) {
+  assert(Args[0]->getType()->isReflectionType());
+
+  APValue RV;
+  if (!Evaluator(RV, Args[0], true))
+    return true;
+  if (!RV.isReflectedType() || !RV.getReflectedType()->isRecordType())
+    return DiagnoseReflectionKind(Diagnoser, Range, "a class type",
+                                  DescriptionOf(RV));
+
+  std::string Text;
+  if (!readCharRangeArg(Text, C, Evaluator, Args[1], Args[2]))
+    return true;
+
+  if (!AllowInjection)
+    return Diagnoser(Range.getBegin(),
+                     diag::metafn_injected_decl_non_plainly_consteval) << Range;
+
+  auto *RD = RV.getReflectedType()->getAsCXXRecordDecl();
+  if (!RD || !Meta.QueueMemberInjection(RD->getDefinition()
+                                            ? RD->getDefinition() : RD,
+                                        Text, Range.getBegin()))
+    return Diagnoser(Range.getBegin(), diag::metafn_injection_target_not_open)
+        << DescriptionOf(RV) << Range;
+
+  return SetAndSucceed(Result, makeBool(C, true));
+}
+
+bool inject_after_class(APValue &Result, ASTContext &C, MetaActions &Meta,
+                        EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                        QualType ResultTy, SourceRange Range,
+                        ArrayRef<Expr *> Args, Decl *ContainingDecl) {
+  assert(Args[0]->getType()->isReflectionType());
+
+  APValue RV;
+  if (!Evaluator(RV, Args[0], true))
+    return true;
+  if (!RV.isReflectedType() || !RV.getReflectedType()->isRecordType())
+    return DiagnoseReflectionKind(Diagnoser, Range, "a class type",
+                                  DescriptionOf(RV));
+
+  std::string Text;
+  if (!readCharRangeArg(Text, C, Evaluator, Args[1], Args[2]))
+    return true;
+
+  if (!AllowInjection)
+    return Diagnoser(Range.getBegin(),
+                     diag::metafn_injected_decl_non_plainly_consteval) << Range;
+
+  auto *RD = RV.getReflectedType()->getAsCXXRecordDecl();
+  if (!RD || !Meta.QueueTrailingInjection(RD->getDefinition()
+                                              ? RD->getDefinition() : RD,
+                                          Text, Range.getBegin()))
+    return Diagnoser(Range.getBegin(),
+                     diag::metafn_trailing_injection_target_invalid)
+        << DescriptionOf(RV) << Range;
+
+  return SetAndSucceed(Result, makeBool(C, true));
+}
+
+bool set_member_access(APValue &Result, ASTContext &C, MetaActions &Meta,
+                       EvalFn Evaluator, DiagFn Diagnoser, bool AllowInjection,
+                       QualType ResultTy, SourceRange Range,
+                       ArrayRef<Expr *> Args, Decl *ContainingDecl) {
+  assert(Args[0]->getType()->isReflectionType());
+
+  APValue RV;
+  if (!Evaluator(RV, Args[0], true))
+    return true;
+  if (!RV.isReflectedDecl() || !isa<NamedDecl>(RV.getReflectedDecl()) ||
+      !isa<CXXRecordDecl>(RV.getReflectedDecl()->getDeclContext()))
+    return DiagnoseReflectionKind(Diagnoser, Range, "a class member",
+                                  DescriptionOf(RV));
+
+  APValue AccessV;
+  if (!Evaluator(AccessV, Args[1], true))
+    return true;
+  int64_t Access = AccessV.getInt().getSExtValue();
+  if (Access < AS_public || Access > AS_private)
+    return Diagnoser(Range.getBegin(), diag::metafn_invalid_access_specifier)
+        << (int)Access << Range;
+
+  if (!AllowInjection)
+    return Diagnoser(Range.getBegin(),
+                     diag::metafn_injected_decl_non_plainly_consteval) << Range;
+
+  if (!Meta.SetMemberAccess(RV.getReflectedDecl(),
+                            static_cast<AccessSpecifier>(Access)))
+    return Diagnoser(Range.getBegin(), diag::metafn_member_not_in_open_class)
+        << DescriptionOf(RV) << Range;
+
+  return SetAndSucceed(Result, makeBool(C, true));
+}
+
+bool make_member_virtual(APValue &Result, ASTContext &C, MetaActions &Meta,
+                         EvalFn Evaluator, DiagFn Diagnoser,
+                         bool AllowInjection, QualType ResultTy,
+                         SourceRange Range, ArrayRef<Expr *> Args,
+                         Decl *ContainingDecl) {
+  assert(Args[0]->getType()->isReflectionType());
+
+  APValue RV;
+  if (!Evaluator(RV, Args[0], true))
+    return true;
+  if (!RV.isReflectedDecl() || !isa<CXXMethodDecl>(RV.getReflectedDecl()))
+    return Diagnoser(Range.getBegin(), diag::metafn_not_member_function)
+        << DescriptionOf(RV) << Range;
+  auto *Method =
+      const_cast<CXXMethodDecl *>(cast<CXXMethodDecl>(RV.getReflectedDecl()));
+  if (isa<CXXConstructorDecl>(Method) || Method->isStatic())
+    return Diagnoser(Range.getBegin(), diag::metafn_cannot_make_virtual)
+        << DescriptionOf(RV) << (isa<CXXConstructorDecl>(Method) ? 0 : 1)
+        << Range;
+
+  APValue PureV;
+  if (!Evaluator(PureV, Args[1], true))
+    return true;
+  bool Pure = PureV.getInt().getBoolValue();
+
+  if (!AllowInjection)
+    return Diagnoser(Range.getBegin(),
+                     diag::metafn_injected_decl_non_plainly_consteval) << Range;
+
+  if (!Meta.MakeMemberVirtual(Method, Pure, Range.getBegin()))
+    return Diagnoser(Range.getBegin(), diag::metafn_member_not_in_open_class)
+        << DescriptionOf(RV) << Range;
+
+  return SetAndSucceed(Result, makeBool(C, true));
+}
+
+bool metaclass_requirement_failed(APValue &Result, ASTContext &C,
+                                  MetaActions &Meta, EvalFn Evaluator,
+                                  DiagFn Diagnoser, bool AllowInjection,
+                                  QualType ResultTy, SourceRange Range,
+                                  ArrayRef<Expr *> Args,
+                                  Decl *ContainingDecl) {
+  std::string Message;
+  if (!readCharRangeArg(Message, C, Evaluator, Args[0], Args[1]))
+    return true;
+  return Diagnoser(Range.getBegin(), diag::metafn_metaclass_requirement)
+      << Message << Range;
 }
 
 }  // end namespace clang

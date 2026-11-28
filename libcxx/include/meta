@@ -167,6 +167,28 @@ consteval auto data_member_spec(info class_type,
 template <reflection_range R = initializer_list<info>>
   consteval auto define_aggregate(info class_type, R &&members) -> info;
 
+// metaclass support (class(M) C { ... }, see -fmetaclasses)
+consteval auto inject_members(info class_type, string_view code) -> void;
+consteval auto inject_members(info class_type, info token_sequence) -> void;
+consteval auto make_public(info member) -> void;
+consteval auto make_protected(info member) -> void;
+consteval auto make_private(info member) -> void;
+consteval auto make_virtual(info member_function) -> void;
+consteval auto make_virtual(info member_function, bool pure) -> void;
+consteval auto compiler_error(string_view message) -> void;
+consteval auto compiler_require(bool condition, string_view message) -> void;
+
+// code injection with token sequences (P3294-style, see -fmetaclasses)
+//
+//   ^^{ tokens... }  evaluates to an 'info' representing the tokens, where
+//                    \(e) is replaced by the value of 'e', \id(a, b, ...) by
+//                    an identifier formed from the (string, integer, or
+//                    reflection) arguments, and \tokens(t) by the tokens of
+//                    the token sequence 't'.
+consteval auto injection_target() -> info;
+consteval auto queue_injection(info token_sequence) -> void;
+consteval auto queue_injection_after_class(info token_sequence) -> void;
+
 // data layout
 struct member_offset {
   ptrdiff_t bytes;
@@ -602,6 +624,15 @@ enum : unsigned {
 
   // P3867: define_encoded_static_string
   __metafn_define_encoded_static_string,
+
+  // Metaclass support
+  __metafn_inject_members,
+  __metafn_set_member_access,
+  __metafn_make_member_virtual,
+  __metafn_metaclass_requirement_failed,
+  __metafn_injection_target,
+  __metafn_spelling_of,
+  __metafn_inject_after_class,
 };
 
 consteval auto __workaround_expand_compiler_builtins(info type) -> info;
@@ -2516,6 +2547,131 @@ consteval auto define_aggregate(info class_type, R &&members) -> info {
   }
 }
 
+                          // ===================
+                          // Metaclass support
+                          // ===================
+
+// Parses 'code' as member declarations of the class reflected by 'class_type',
+// which must be the class that is currently being defined (e.g., the class
+// that a metaclass is being applied to), and adds them to that class.
+consteval auto inject_members(info class_type, string_view code) -> void {
+  __metafunction(detail::__metafn_inject_members, class_type, code.data(),
+                 code.size());
+}
+
+consteval auto make_public(info member) -> void {
+  __metafunction(detail::__metafn_set_member_access, member, 0);
+}
+
+consteval auto make_protected(info member) -> void {
+  __metafunction(detail::__metafn_set_member_access, member, 1);
+}
+
+consteval auto make_private(info member) -> void {
+  __metafunction(detail::__metafn_set_member_access, member, 2);
+}
+
+consteval auto make_virtual(info member_function, bool pure) -> void {
+  __metafunction(detail::__metafn_make_member_virtual, member_function, pure);
+}
+
+consteval auto make_virtual(info member_function) -> void {
+  make_virtual(member_function, false);
+}
+
+consteval auto compiler_error(string_view message) -> void {
+  __metafunction(detail::__metafn_metaclass_requirement_failed,
+                 message.data(), message.size());
+}
+
+consteval auto compiler_require(bool condition, string_view message) -> void {
+  if (!condition)
+    compiler_error(message);
+}
+
+                          // ===============================
+                          // Sample metaclasses (P0707-style)
+                          // ===============================
+
+// Each of the following can be used as in
+//
+//   class(std::meta::metaclasses::interface) Shape { double area(); };
+//
+// when compiling with '-fmetaclasses'. A metaclass is a consteval function
+// accepting a reflection of the class that is being defined, whose members
+// (those written in the class body) can be inspected, changed, and added to
+// just before the class is completed.
+namespace metaclasses {
+
+consteval auto __is_user_member(info m) -> bool {
+  return !is_special_member_function(m) || is_user_declared(m);
+}
+
+// An abstract base class: only public pure virtual functions, no data, no
+// copying, and a virtual destructor.
+consteval auto interface(info proto) -> void {
+  bool has_dtor = false;
+  for (info m : members_of(proto, access_context::unchecked())) {
+    if (is_nonstatic_data_member(m) || is_static_member(m) && !is_function(m))
+      compiler_error("an interface cannot contain data members");
+    if (!is_function(m) || !__is_user_member(m))
+      continue;
+
+    make_public(m);
+    if (is_destructor(m)) {
+      has_dtor = true;
+      make_virtual(m);
+    } else if (is_constructor(m) || is_assignment(m)) {
+      compiler_error("an interface cannot declare constructors or assignment "
+                     "operators");
+    } else if (!is_static_member(m)) {
+      make_virtual(m, !is_defaulted(m) && !is_deleted(m));
+    }
+  }
+
+  string name(identifier_of(proto));
+  string code = "public: " + name + "() = default; " + name + "(const " + name +
+                "&) = delete; " + name + "& operator=(const " + name +
+                "&) = delete; ";
+  if (!has_dtor)
+    code += "virtual ~" + name + "() = default; ";
+  inject_members(proto, code);
+}
+
+// A regular type: all members public, and no virtual functions.
+consteval auto value(info proto) -> void {
+  for (info m : members_of(proto, access_context::unchecked())) {
+    if (!__is_user_member(m))
+      continue;
+    if (is_function(m) && is_virtual(m))
+      compiler_error("a value type cannot have virtual functions");
+    make_public(m);
+  }
+}
+
+// A regular type that is totally ordered by its members: adds defaulted
+// comparison operators.
+consteval auto ordered(info proto) -> void {
+  value(proto);
+  string name(identifier_of(proto));
+  inject_members(proto, "public: bool operator==(const " + name +
+                        "&) const = default; auto operator<=>(const " + name +
+                        "&) const = default; ");
+}
+
+// A plain old data type: public data, no member functions, no base classes.
+consteval auto plain_struct(info proto) -> void {
+  for (info m : members_of(proto, access_context::unchecked())) {
+    if (!__is_user_member(m))
+      continue;
+    if (is_function(m))
+      compiler_error("a plain_struct cannot have member functions");
+    make_public(m);
+  }
+}
+
+}  // namespace metaclasses
+
                           // =========================
                           // Deprecated names and APIs
                           // =========================
@@ -2635,6 +2791,143 @@ consteval auto reflect_constant_string(std::u8string_view In) -> info {
     Args.push_back(reflect_constant(C));
   Args.push_back(reflect_constant(char8_t{}));
   return substitute(^^__define_static::FixedArray, Args);
+}
+
+                          // =======================================
+                          // Token sequences and code injection (P3294)
+                          // =======================================
+
+// The functions named '__ts_*' are the targets of the rewriting of a token
+// sequence '^^{ ... }' by the compiler. A token sequence is represented by a
+// reflection of a static string holding the source text of its tokens.
+
+consteval auto __ts_text_of(info seq) -> string_view {
+  return string_view(extract<const char *>(seq), meta::extent(type_of(seq)) - 1);
+}
+
+consteval auto __ts_spelling_of(info r) -> string_view {
+  return __metafunction(detail::__metafn_spelling_of, ^^const char *, r);
+}
+
+consteval auto __ts_quote(string_view s) -> string {
+  string r = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\')
+      r += '\\';
+    if (c == '\n') {
+      r += "\\n";
+      continue;
+    }
+    r += c;
+  }
+  r += '"';
+  return r;
+}
+
+template <class T>
+consteval auto __ts_digits(T v) -> string {
+  using U = make_unsigned_t<T>;
+  bool neg = false;
+  U u = static_cast<U>(v);
+  if constexpr (is_signed_v<T>) {
+    if (v < 0) {
+      neg = true;
+      u = static_cast<U>(U(0) - u);
+    }
+  }
+  string r;
+  do {
+    r.insert(r.begin(), static_cast<char>('0' + u % 10));
+    u /= 10;
+  } while (u != 0);
+  if (neg)
+    r.insert(r.begin(), '-');
+  return r;
+}
+
+// '\(e)': the source text of the value 'v'.
+template <class T>
+consteval auto __ts_val(const T &v) -> string {
+  if constexpr (is_same_v<T, info>)
+    return string(__ts_spelling_of(v));
+  else if constexpr (is_same_v<T, bool>)
+    return v ? "true" : "false";
+  else if constexpr (is_integral_v<T>)
+    return __ts_digits(v);
+  else if constexpr (is_enum_v<T>)
+    return __ts_digits(static_cast<underlying_type_t<T>>(v));
+  else if constexpr (is_convertible_v<const T &, string_view>)
+    return __ts_quote(string_view(v));
+  else
+    static_assert(sizeof(T) == 0, "cannot interpolate a value of this type");
+}
+
+template <class T>
+consteval auto __ts_raw(const T &v) -> string {
+  if constexpr (is_same_v<T, info>)
+    return string(identifier_of(v));
+  else if constexpr (is_integral_v<T>)
+    return __ts_digits(v);
+  else
+    return string(string_view(v));
+}
+
+// '\id(a, b, ...)': an identifier made by concatenating the arguments.
+template <class... Ts>
+consteval auto __ts_id(const Ts &...parts) -> string {
+  string r;
+  ((r += __ts_raw(parts)), ...);
+  return r;
+}
+
+// '\tokens(t)': the tokens of the token sequence 't'.
+consteval auto __ts_tok(info seq) -> string {
+  return string(__ts_text_of(seq));
+}
+
+consteval auto __ts_lit(string_view s) -> string {
+  return string(s);
+}
+
+template <class... Ts>
+consteval auto __ts_make(const Ts &...parts) -> info {
+  string all;
+  ((all += parts, all += ' '), ...);
+  return reflect_constant_string(all);
+}
+
+consteval auto injection_target() -> info {
+  return __metafunction(detail::__metafn_injection_target);
+}
+
+// Adds the declarations in 'token_sequence' to the class reflected by
+// 'class_type', which must be the class that is currently being defined.
+consteval auto inject_members(info class_type, info token_sequence) -> void {
+  inject_members(class_type, __ts_text_of(token_sequence));
+}
+
+// Adds the declarations in 'token_sequence' to the class that is currently
+// being defined (e.g., by a metaclass, or a consteval block in a class).
+consteval auto queue_injection(info token_sequence) -> void {
+  info target = injection_target();
+  compiler_require(target != info{},
+                   "queue_injection must be called while a class is being "
+                   "defined");
+  inject_members(target, __ts_text_of(token_sequence));
+}
+
+// Adds the declarations in 'token_sequence' at namespace scope, right after the
+// definition of the class that is currently being defined (which must be a
+// namespace-scope class). Use it for out-of-class definitions of static data
+// members: `queue_injection_after_class(^^{ T C::x; })`.
+consteval auto queue_injection_after_class(info token_sequence) -> void {
+  info target = injection_target();
+  compiler_require(target != info{},
+                   "queue_injection_after_class must be called while a class "
+                   "is being defined");
+  string_view code = __ts_text_of(token_sequence);
+  __metafunction(detail::__metafn_inject_after_class, target, code.data(),
+                 code.size());
 }
 
 _LIBCPP_END_NAMESPACE_REFLECTION_V2
