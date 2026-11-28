@@ -102,28 +102,29 @@ The tree also carries 48 inherited LLVM workflows. About two thirds of them are 
 `github.repository == 'llvm/llvm-project'` (or the `llvm` owner) and do nothing here; the rest can run
 on the fork, so disable the unneeded ones in *Settings → Actions*.
 
-## One-time cleanup of the current layout
+## Migration status
 
-The code today lives on `p2996` and `a.selivanov/metaclasses`; the default branch `purpose` holds
-only a README. Suggested end state, in order (steps that move or rewrite branches need the
-maintainer to do them or to say so explicitly):
+The layout above was introduced on 2026-11-28. State of the one-time cleanup:
 
-1. **`main` from the current work.** Create `main` from `p2996` (it already contains the fork's own
-   Oct-14 fixes: Microsoft mangling and `ASTWriter`) and make it the default branch in
-   *Settings → General → Default branch*. The README-only `purpose` branch can be deleted afterwards.
-2. **Split the metaclasses branch.** Two of its commits are not about metaclasses and become
-   `fix/*` branches: `CodeGen: do not recreate an already emitted global in EmitDeferred` and
-   `libcxx <meta>: do not instantiate make_signed(R) …`. The remaining 14 commits (`WIP` ones
-   included) are squashed into roughly four: metaclasses core, token sequences with
-   `queue_injection`/`inject_members`, `queue_injection_after_class`, and the GPU UBO example test.
-   Result: `feature/metaclasses`.
-3. **Make `p2996` a true mirror.** Once the fork's own commits are on `main`, reset `p2996` to
-   `bloomberg/p2996` (a force-push, so check nothing else depends on it). Until then it is a
-   mixed branch.
-4. **Move the metaclasses documentation** out of `P2996.md` into `docs/metaclasses.md`, and add
-   `queue_injection_after_class`, which the current text does not mention.
-5. **Delete stray files.** `test.json` in the repository root looks like leftover test data.
-6. **Delete stale branches**: `claude/friendly-bell-6rde7s` is an earlier snapshot of the same
-   metaclasses work (its tip is an ancestor of `a.selivanov/metaclasses`).
-7. Start `feature/error-propagation` from `main` after step 2 lands, so it does not carry the
-   metaclasses history.
+- [x] `main` created from `p2996` (which already holds the fork's own Oct-14 fixes), with this
+      documentation, and with `feature/metaclasses`, `fix/codegen-emit-deferred` and
+      `fix/libcxx-meta-make-signed` merged in. The compiler sources on `main` are identical to
+      `a.selivanov/metaclasses` at `658a2bd`; only documentation differs.
+- [x] The metaclasses stack was split: two commits unrelated to metaclasses became the `fix/*`
+      branches, the other 14 were squashed into five logical commits plus one documentation commit.
+- [x] Metaclasses documentation moved to [docs/metaclasses.md](docs/metaclasses.md);
+      `queue_injection_after_class` is now documented.
+- [ ] Make `main` the default branch (*Settings → General → Default branch*).
+- [ ] Tag the first release (`v2026.11.0`) and point the engine at the tag, see
+      [docs/CONSUMING.md](docs/CONSUMING.md).
+- [ ] Reset `p2996` to `bloomberg/p2996` (force-push; do it after the engine no longer references
+      `p2996`).
+- [ ] Delete `a.selivanov/metaclasses`, `purpose` and `claude/friendly-bell-6rde7s` (the last is an
+      ancestor of the first) once nothing references them.
+- [ ] Delete `test.json` in the repository root (looks like leftover test data).
+- [ ] Fix `reflection.yml` as described in [CI](#ci).
+- [ ] Add a test for `queue_injection_after_class`; it has none yet.
+- [ ] Start `feature/error-propagation` from `main`.
+
+The merged `feature/*` and `fix/*` branches are kept as references; do not rebase them. New work
+goes on new branches.

@@ -13,8 +13,8 @@ extra flags the compiler behaves like the upstream fork.
 | Feature | Flag | Status | Docs |
 |---|---|---|---|
 | Reflection and related proposals (P2996, P1306, P3096, P3394, P3491) | `-freflection` / `-freflection-latest` | inherited from Bloomberg | [P2996.md](P2996.md) |
-| Metaclasses, `class(M) C { ... }` (P0707-style), built on reflection and member injection | `-fmetaclasses` (requires `-freflection`) | experimental, usable | [P2996.md](P2996.md#experimental-metaclasses--fmetaclasses) |
-| Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | same section |
+| Metaclasses, `class(M) C { ... }` (P0707-style), built on reflection and member injection | `-fmetaclasses` (requires `-freflection`) | experimental, usable | [docs/metaclasses.md](docs/metaclasses.md) |
+| Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | [docs/metaclasses.md](docs/metaclasses.md) |
 | Error propagation operator | `-ferror-propagation` (name provisional) | planned | — |
 
 On top of that the fork carries bug fixes that are independent of any feature (Microsoft ABI
@@ -30,6 +30,8 @@ combined with reflection, a CodeGen `EmitDeferred` crash, a `<meta>` library fix
 | `p2996` | Mirror of `bloomberg/clang-p2996:p2996`. Fast-forward only, never commit here. |
 | `feature/<name>` | One branch per language feature, based on `main`. |
 | `fix/<topic>` | Bug fixes that do not belong to a feature. |
+
+Projects that consume this compiler: see [docs/CONSUMING.md](docs/CONSUMING.md).
 
 Details, the checklist for adding a feature and the upstream-sync procedure are in
 [FORK.md](FORK.md).
