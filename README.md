@@ -1,51 +1,57 @@
-# Clang/P2996: An LLVM fork
+# clang-p2996 (fork)
 
-Welcome to Clang/P2996, a fork of the [`llvm/llvm-project`](
-https://github.com/llvm/llvm-project) implementing experimental support for ISO
-C++ proposal [P2996](https://wg21.link/p2996) in `clang`. Please see [P2996.md](
-P2996.md) for more about this project.
+A personal fork of [bloomberg/clang-p2996](https://github.com/bloomberg/clang-p2996) — LLVM/Clang
+with experimental C++26 reflection ([P2996](https://wg21.link/p2996)) — extended with additional
+experimental language features. Each added feature is opt-in behind its own `-f` flag, so with no
+extra flags the compiler behaves like the upstream fork.
 
-# The LLVM Compiler Infrastructure
+> **Experimental.** No stability or compatibility guarantees, no support. Expect sharp edges and
+> crashes. Pin an exact [release tag](#using-this-compiler) instead of tracking a branch.
 
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/llvm/llvm-project/badge)](https://securityscorecards.dev/viewer/?uri=github.com/llvm/llvm-project)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/8273/badge)](https://www.bestpractices.dev/projects/8273)
-[![libc++](https://github.com/llvm/llvm-project/actions/workflows/libcxx-build-and-test.yaml/badge.svg?branch=main&event=schedule)](https://github.com/llvm/llvm-project/actions/workflows/libcxx-build-and-test.yaml?query=event%3Aschedule)
+## What this fork adds
 
-Welcome to the LLVM project!
+| Feature | Flag | Status | Docs |
+|---|---|---|---|
+| Reflection and related proposals (P2996, P1306, P3096, P3394, P3491) | `-freflection` / `-freflection-latest` | inherited from Bloomberg | [P2996.md](P2996.md) |
+| Metaclasses, `class(M) C { ... }` (P0707-style), built on reflection and member injection | `-fmetaclasses` (requires `-freflection`) | experimental, usable | [P2996.md](P2996.md#experimental-metaclasses--fmetaclasses) |
+| Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | same section |
+| Error propagation operator | `-ferror-propagation` (name provisional) | planned | — |
 
-This repository contains the source code for LLVM, a toolkit for the
-construction of highly optimized compilers, optimizers, and run-time
-environments.
+On top of that the fork carries bug fixes that are independent of any feature (Microsoft ABI
+mangling of reflections used as template arguments, `ASTWriter` robustness when modules are
+combined with reflection, a CodeGen `EmitDeferred` crash, a `<meta>` library fix). They live on
+`fix/*` branches so they can be offered upstream separately.
 
-The LLVM project has multiple components. The core of the project is
-itself called "LLVM". This contains all of the tools, libraries, and header
-files needed to process intermediate representations and convert them into
-object files. Tools include an assembler, disassembler, bitcode analyzer, and
-bitcode optimizer.
+## Branches
 
-C-like languages use the [Clang](https://clang.llvm.org/) frontend. This
-component compiles C, C++, Objective-C, and Objective-C++ code into LLVM bitcode
--- and from there into object files, using LLVM.
+| Branch | Purpose |
+|---|---|
+| `main` | The fork's stable line: Bloomberg's `p2996` plus every feature that is ready. Releases are tagged here. |
+| `p2996` | Mirror of `bloomberg/clang-p2996:p2996`. Fast-forward only, never commit here. |
+| `feature/<name>` | One branch per language feature, based on `main`. |
+| `fix/<topic>` | Bug fixes that do not belong to a feature. |
 
-Other components include:
-the [libc++ C++ standard library](https://libcxx.llvm.org),
-the [LLD linker](https://lld.llvm.org), and more.
+Details, the checklist for adding a feature and the upstream-sync procedure are in
+[FORK.md](FORK.md).
 
-## Getting the Source Code and Building LLVM
+## Using this compiler
 
-Consult the
-[Getting Started with LLVM](https://llvm.org/docs/GettingStarted.html#getting-the-source-code-and-building-llvm)
-page for information on building and running LLVM.
+Use a tag from the Releases page (`vYYYY.MM.N`) or a full commit SHA; do not follow a branch.
 
-For information on how to contribute to the LLVM project, please take a look at
-the [Contributing to LLVM](https://llvm.org/docs/Contributing.html) guide.
+```bash
+git clone --branch <tag> --depth 1 https://github.com/broly/clang-p2996
+cmake -G Ninja -S clang-p2996/llvm -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLLVM_ENABLE_PROJECTS="clang;lld" \
+  -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind"
+ninja -C build clang cxx
+```
 
-## Getting in touch
+Compile with `-std=c++26 -freflection` and any feature flags from the table above.
 
-Join the [LLVM Discourse forums](https://discourse.llvm.org/), [Discord
-chat](https://discord.gg/xS7Z362),
-[LLVM Office Hours](https://llvm.org/docs/GettingInvolved.html#office-hours) or
-[Regular sync-ups](https://llvm.org/docs/GettingInvolved.html#online-sync-ups).
+## License
 
-The LLVM project has adopted a [code of conduct](https://llvm.org/docs/CodeOfConduct.html) for
-participants to all modes of communication within the project.
+Same as LLVM: Apache 2.0 with LLVM exceptions, see [LICENSE.TXT](LICENSE.TXT). Reflection support is
+the work of the Bloomberg contributors to
+[clang-p2996](https://github.com/bloomberg/clang-p2996); see their repository for the
+project background.
