@@ -100,6 +100,7 @@ public:
       case UO_Imag:      DISPATCH(UnaryImag,      UnaryOperator);
       case UO_Extension: DISPATCH(UnaryExtension, UnaryOperator);
       case UO_Coawait:   DISPATCH(UnaryCoawait,   UnaryOperator);
+      case UO_Try:       DISPATCH(UnaryTry,       UnaryOperator);
       }
     }
 

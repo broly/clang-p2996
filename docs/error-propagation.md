@@ -1,0 +1,75 @@
+# Error propagation operator `e??`
+
+Experimental, off by default. Enable with `-ferror-propagation` (`__has_feature(error_propagation)`).
+It does not need `-freflection`. With the flag off the compiler behaves exactly like upstream.
+
+## Syntax and meaning
+
+```c++
+std::expected<Config, Error> load(std::string_view path) {
+  std::string text = read_file(path)??;     // returns early on failure
+  Config cfg       = parse(text)??.finish(); // postfix, chains like '.' and '->'
+  return cfg;
+}
+```
+
+`e??` is a postfix operator with the precedence of `++`. The two `?` must be adjacent (`? ?` is
+not the operator, and `a ? b : c` is unaffected). It is rewritten in Sema into a GNU statement
+expression:
+
+```c++
+({ auto&& __try_value = e;
+   if (!__try_value) return <failure of __try_value>;
+   *fwd(__try_value); })
+```
+
+| Operand | Failure value returned | Success value |
+|---|---|---|
+| `std::optional<T>` | `std::nullopt` | `*fwd(v)` |
+| `std::expected<T, E>` | `std::unexpected(fwd(v).error())` | `*fwd(v)` |
+
+`fwd` is `std::move` when the operand is an rvalue and the identity when it is an lvalue, so
+`x??` on a named variable never moves out of `x`; it copies the contained value.
+
+The `return` is an ordinary return statement, so the function's return type decides whether the
+failure converts: `std::nullopt` into any `std::optional<U>`, `std::unexpected<E>` into any
+`std::expected<U, G>` with `G` constructible from `E`. If it does not convert, the diagnostic is
+*cannot propagate the failure of 'X' from a function returning 'Y'*. In a lambda the `return`
+leaves the lambda, not the enclosing function.
+
+## Where it is allowed
+
+Only inside a function body (including lambdas). Not at namespace scope, in default member
+initializers, or in a coroutine (use `co_return` and `co_await` there). Pointers and other types
+are rejected with *type 'T' does not support the error propagation operator*: a null pointer has
+no natural failure value to return, so wrap it (`maybe(p)??`) or write the check.
+
+## Templates
+
+When the operand or the enclosing function's return type is dependent, the operator stays in the
+AST as a `UnaryOperator` with opcode `UO_Try` and is rebuilt (and rewritten) when the template is
+instantiated. A `UO_Try` node never reaches CodeGen or the constant evaluator.
+
+## Limitations (prototype)
+
+- The result is a prvalue (the value of a statement expression), not an lvalue: `(*p)??` style
+  access that must alias the contained object is not possible. A dedicated AST node would lift
+  this.
+- The two supported operand types are recognised by name in namespace `std`; there is no
+  customization point yet.
+- Temporaries of the operand live until the end of the full expression, as for any statement
+  expression; on the failure path they are destroyed by the `return`.
+- With `-std=c++14` or older and trigraphs enabled, `??` followed by one of `=/'()!<>-` is a
+  trigraph and is replaced by the preprocessor. Use `-fno-trigraphs`, or C++17 and later where
+  trigraphs are gone.
+- Tooling that does not run this compiler (clangd built from upstream, IDEs) will not parse `??`.
+
+## Implementation notes
+
+| Piece | Where |
+|---|---|
+| Flag | `LangOptions.def`, `Options.td`, `Features.def`, driver `Clang.cpp` |
+| Parsing | `ParsePostfixExpressionSuffix` in `ParseExpr.cpp` (`tok::question` case) |
+| Sema | `BuildErrorPropagationExpr` in `lib/Sema/SemaErrorPropagation.cpp`, called from `Sema::BuildUnaryOp` |
+| Dependent form | `UO_Try` in `OperationKinds.def` |
+| Tests | `clang/test/SemaCXX/error-propagation*.cpp`, `clang/test/CodeGenCXX/error-propagation.cpp`, `clang/test/Driver/error-propagation.c` |

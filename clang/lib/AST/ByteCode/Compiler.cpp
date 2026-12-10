@@ -6256,6 +6256,7 @@ bool Compiler<Emitter>::VisitUnaryOperator(const UnaryOperator *E) {
   case UO_Extension:
     return this->delegate(SubExpr);
   case UO_Coawait:
+  case UO_Try:
     assert(false && "Unhandled opcode");
   }
 

@@ -13556,4 +13556,17 @@ def err_acc_device_type_multiple_archs
 // AMDGCN builtins diagnostics
 def err_amdgcn_load_lds_size_invalid_value : Error<"invalid size value">;
 def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
+// Error propagation operator 'expr??'
+def err_try_outside_function : Error<
+  "the error propagation operator '??' can only be used inside a function body">;
+def err_try_in_coroutine : Error<
+  "the error propagation operator '??' is not supported in a coroutine">;
+def err_try_in_unsupported_context : Error<
+  "the error propagation operator '??' cannot be used in this context">;
+def err_try_unsupported_operand : Error<
+  "type %0 does not support the error propagation operator '??'">;
+def note_try_supported_operands : Note<
+  "supported operands are 'std::optional' and 'std::expected'">;
+def err_try_cannot_propagate : Error<
+  "cannot propagate the failure of %0 from a function returning %1">;
 } // end of sema component.
