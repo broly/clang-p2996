@@ -13563,6 +13563,9 @@ def err_try_in_coroutine : Error<
   "the error propagation operator '??' is not supported in a coroutine">;
 def err_try_in_unsupported_context : Error<
   "the error propagation operator '??' cannot be used in this context">;
+def err_try_deduced_return_type : Error<
+  "the error propagation operator '??' cannot be used in a function with a "
+  "deduced return type; give it an explicit return type">;
 def err_try_unsupported_operand : Error<
   "type %0 does not support the error propagation operator '??'">;
 def note_try_supported_operands : Note<

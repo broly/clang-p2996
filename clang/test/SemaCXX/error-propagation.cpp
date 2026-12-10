@@ -29,9 +29,16 @@ std::expected<int, long> convert_error() {
   return e??;
 }
 
-// Works with 'auto' return types.
-auto deduced(bool b) {
-  int v = maybe_int(b)??;
+// With a deduced return type the failure value (std::nullopt) would take part
+// in the deduction of every 'return', so '??' asks for an explicit type.
+auto deduced_error(bool b) {
+  int v = maybe_int(b)??; // expected-error {{cannot be used in a function with a deduced return type}}
+  return std::optional<int>(v);
+}
+auto deduced_error_late(bool b) {
+  if (b)
+    return std::optional<int>(1);
+  int v = maybe_int(b)??; // expected-error {{cannot be used in a function with a deduced return type}}
   return std::optional<int>(v);
 }
 
