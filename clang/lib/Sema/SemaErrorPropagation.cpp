@@ -16,7 +16,8 @@
 //       *fwd(__try_value); })
 //
 //  where fwd is std::move for an rvalue operand and the identity for an
-//  lvalue one (an lvalue operand is never moved from). While the operand or
+//  lvalue one (an lvalue operand is never moved from). In a coroutine the
+//  'return' is a 'co_return'. While the operand or
 //  the return type of the enclosing function is dependent the operator is kept
 //  as a UO_Try UnaryOperator and rebuilt by TreeTransform on instantiation.
 //
@@ -72,6 +73,24 @@ bool lookupInStd(Sema &S, StringRef Name, SourceLocation Loc,
   return S.LookupQualifiedName(R, Std) && !R.isAmbiguous();
 }
 
+/// Whether the function is (or, judging by its return type, is going to be) a
+/// coroutine. Clang only learns that a function is a coroutine at its first
+/// 'co_*' keyword, which may come after the first '??', so also look for the
+/// 'promise_type' member that coroutine return types such as tasks and
+/// generators provide. Types that are made coroutine types only through a
+/// 'std::coroutine_traits' specialization are not recognised before the first
+/// 'co_*' keyword.
+bool isCoroutineFunction(Sema &S, FunctionDecl *FD, SourceLocation Loc) {
+  if (S.getCurFunction() && S.getCurFunction()->isCoroutine())
+    return true;
+  const CXXRecordDecl *RD = FD->getReturnType()->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition())
+    return false;
+  LookupResult R(S, &S.Context.Idents.get("promise_type"), Loc,
+                 Sema::LookupOrdinaryName);
+  return S.LookupQualifiedName(R, const_cast<CXXRecordDecl *>(RD));
+}
+
 } // namespace
 
 ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
@@ -81,11 +100,6 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     Diag(OpLoc, diag::err_try_outside_function);
     return ExprError();
   }
-  if (getCurFunction() && getCurFunction()->isCoroutine()) {
-    Diag(OpLoc, diag::err_try_in_coroutine);
-    return ExprError();
-  }
-
   // The failure value ('std::nullopt', 'std::unexpected<E>') is not the type
   // the function returns, so it cannot take part in return type deduction.
   // Clang deduces again at every 'return' of such a function, even after the
@@ -123,6 +137,9 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   }
 
   const bool OperandIsLValue = Operand->isLValue();
+  // In a coroutine the failure is delivered with 'co_return', to the promise,
+  // instead of with 'return'.
+  const bool InCoroutine = isCoroutineFunction(*this, FD, OpLoc);
 
   // Build the failure value (what is returned) before touching the AST so that
   // a bad setup is diagnosed without leaving half-built state behind.
@@ -221,7 +238,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   // Diagnose the common mistake with a clearer message than the one produced
   // by the implicit conversion in the return statement.
   QualType RetTy = FD->getReturnType();
-  if (!RetTy->isDependentType() && !RetTy->isUndeducedType()) {
+  if (!InCoroutine && !RetTy->isDependentType() && !RetTy->isUndeducedType()) {
     InitializedEntity Entity =
         InitializedEntity::InitializeResult(OpLoc, RetTy);
     if (!CanPerformCopyInitialization(Entity, Failure)) {
@@ -231,7 +248,8 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     }
   }
 
-  StmtResult RetS = BuildReturnStmt(OpLoc, Failure.get());
+  StmtResult RetS = InCoroutine ? BuildCoreturnStmt(OpLoc, Failure.get())
+                                : BuildReturnStmt(OpLoc, Failure.get());
   if (RetS.isInvalid())
     return Fail();
   StmtResult IfS =

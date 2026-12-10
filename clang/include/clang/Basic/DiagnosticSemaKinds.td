@@ -13559,8 +13559,6 @@ def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 
 // Error propagation operator 'expr??'
 def err_try_outside_function : Error<
   "the error propagation operator '??' can only be used inside a function body">;
-def err_try_in_coroutine : Error<
-  "the error propagation operator '??' is not supported in a coroutine">;
 def err_try_in_unsupported_context : Error<
   "the error propagation operator '??' cannot be used in this context">;
 def err_try_deduced_return_type : Error<
