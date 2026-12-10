@@ -15,7 +15,7 @@ extra flags the compiler behaves like the upstream fork.
 | Reflection and related proposals (P2996, P1306, P3096, P3394, P3491) | `-freflection` / `-freflection-latest` | inherited from Bloomberg | [P2996.md](P2996.md) |
 | Metaclasses, `class(M) C { ... }` (P0707-style), built on reflection and member injection | `-fmetaclasses` (requires `-freflection`) | experimental, usable | [docs/metaclasses.md](docs/metaclasses.md) |
 | Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | [docs/metaclasses.md](docs/metaclasses.md) |
-| Error propagation operator | `-ferror-propagation` (name provisional) | planned | — |
+| Error propagation operator `e??` for `std::optional` and `std::expected` | `-ferror-propagation` (name provisional) | prototype | [docs/error-propagation.md](docs/error-propagation.md) |
 
 On top of that the fork carries bug fixes that are independent of any feature (Microsoft ABI
 mangling of reflections used as template arguments, `ASTWriter` robustness when modules are

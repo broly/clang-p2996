@@ -2660,6 +2660,7 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     case UO_LNot:
     case UO_Deref:
       break;
+    case UO_Try:
     case UO_Coawait:
       // This is just the 'operator co_await' call inside the guts of a
       // dependent co_await call.

@@ -15894,6 +15894,8 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       VK = Input.get()->getValueKind();
       OK = Input.get()->getObjectKind();
       break;
+    case UO_Try:
+      llvm_unreachable("error propagation is handled in BuildUnaryOp");
     case UO_Coawait:
       // It's unnecessary to represent the pass-through operator co_await in the
       // AST; just return the input expression instead.
@@ -15968,6 +15970,9 @@ bool Sema::isQualifiedMemberAccess(Expr *E) {
 ExprResult Sema::BuildUnaryOp(Scope *S, SourceLocation OpLoc,
                               UnaryOperatorKind Opc, Expr *Input,
                               bool IsAfterAmp) {
+  if (Opc == UO_Try)
+    return BuildErrorPropagationExpr(S, OpLoc, Input);
+
   // First things first: handle placeholders so that the
   // overloaded-operator check considers the right type.
   if (const BuiltinType *pty = Input->getType()->getAsPlaceholderType()) {

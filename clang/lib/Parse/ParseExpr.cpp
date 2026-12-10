@@ -2131,6 +2131,26 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       }
       break;
     }
+    case tok::question: {
+      // Error propagation: postfix-expression '??' (two adjacent '?' tokens;
+      // the conditional operator never has '?' directly after '?').
+      if (!getLangOpts().ErrorPropagation || !getLangOpts().CPlusPlus)
+        return LHS;
+      Token Next = NextToken();
+      if (Next.isNot(tok::question) ||
+          Tok.getLocation().getLocWithOffset(1) != Next.getLocation())
+        return LHS;
+      SourceLocation OpLoc = Tok.getLocation();
+      ConsumeToken(); // first '?'
+      ConsumeToken(); // second '?'
+      if (!LHS.isInvalid()) {
+        Expr *Arg = LHS.get();
+        LHS = Actions.BuildUnaryOp(getCurScope(), OpLoc, UO_Try, Arg);
+        if (LHS.isInvalid())
+          LHS = Actions.CreateRecoveryExpr(Arg->getBeginLoc(), OpLoc, Arg);
+      }
+      break;
+    }
     case tok::plusplus:    // postfix-expression: postfix-expression '++'
     case tok::minusminus:  // postfix-expression: postfix-expression '--'
       if (!LHS.isInvalid()) {

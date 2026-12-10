@@ -7532,6 +7532,14 @@ public:
                            SourceLocation RPLoc, unsigned TemplateDepth);
   // Handle the final expression in a statement expression.
   ExprResult ActOnStmtExprResult(ExprResult E);
+
+  /// Build the error propagation expression 'Operand??' (-ferror-propagation).
+  /// If the operand or the enclosing return type is dependent a UO_Try
+  /// UnaryOperator is created and rebuilt on instantiation; otherwise the
+  /// expression is rewritten into a statement expression that returns early
+  /// on failure and yields the contained value on success.
+  ExprResult BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
+                                       Expr *Operand);
   void ActOnStmtExprError();
 
   // __builtin_offsetof(type, identifier(.identifier|[expr])*)

@@ -453,6 +453,11 @@ UNARY_OPERATION(Extension, "__extension__")
 // [C++ Coroutines] co_await operator
 UNARY_OPERATION(Coawait, "co_await")
 
+// Error propagation operator (postfix): expr?? . Only kept in the AST while the
+// operand or the enclosing return type is dependent; otherwise Sema rewrites it
+// into a statement expression.
+UNARY_OPERATION(Try, "??")
+
 #undef CAST_OPERATION
 #undef BINARY_OPERATION
 #undef UNARY_OPERATION
