@@ -86,6 +86,15 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     return ExprError();
   }
 
+  // The failure value ('std::nullopt', 'std::unexpected<E>') is not the type
+  // the function returns, so it cannot take part in return type deduction.
+  // Clang deduces again at every 'return' of such a function, even after the
+  // type is known, so this holds for the whole body.
+  if (FD->getReturnType()->getContainedAutoType()) {
+    Diag(OpLoc, diag::err_try_deduced_return_type);
+    return ExprError();
+  }
+
   // Placeholder types (overload sets, ...) must be resolved first.
   if (Operand->hasPlaceholderType()) {
     ExprResult R = CheckPlaceholderExpr(Operand);

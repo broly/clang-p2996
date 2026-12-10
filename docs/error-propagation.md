@@ -39,7 +39,9 @@ leaves the lambda, not the enclosing function.
 
 ## Where it is allowed
 
-Only inside a function body (including lambdas). Not at namespace scope, in default member
+Only inside a function body (including lambdas) that has an explicit return type: with `auto`
+(or `decltype(auto)`) the failure value, say `std::nullopt`, would take part in the deduction of
+every `return`, so `??` is rejected there. Not at namespace scope, in default member
 initializers, or in a coroutine (use `co_return` and `co_await` there). Pointers and other types
 are rejected with *type 'T' does not support the error propagation operator*: a null pointer has
 no natural failure value to return, so wrap it (`maybe(p)??`) or write the check.
@@ -57,6 +59,9 @@ instantiated. A `UO_Try` node never reaches CodeGen or the constant evaluator.
   this.
 - The two supported operand types are recognised by name in namespace `std`; there is no
   customization point yet.
+- The contained value is moved once more than strictly necessary: the result of a statement
+  expression is a prvalue that is not subject to guaranteed copy elision. For types with an
+  expensive move this is measurable.
 - Temporaries of the operand live until the end of the full expression, as for any statement
   expression; on the failure path they are destroyed by the `return`.
 - With `-std=c++14` or older and trigraphs enabled, `??` followed by one of `=/'()!<>-` is a
