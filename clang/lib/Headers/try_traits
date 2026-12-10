@@ -1,0 +1,55 @@
+//===---- try_traits - customization point of the '??' operator -----------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Only meaningful with -ferror-propagation. Specialize std::try_traits for a
+// type to make 'expr??' work on it (the key is the operand type without
+// reference and cv-qualifiers). A specialization provides:
+//
+//   static bool has_value(const T &);        // true: continue with the value
+//   template <class R> static decltype(auto) value(R &&);   // success value
+//   template <class R> static auto residual(R &&);          // failure value
+//
+// 'value' and 'residual' receive the operand as an lvalue if the operand was
+// an lvalue, otherwise as an rvalue. The residual is returned from the
+// enclosing function ('co_return'ed in a coroutine); it must convert to the
+// function's return type. A specialization takes precedence over the built-in
+// support for std::optional and std::expected.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef __CLANG_TRY_TRAITS
+#define __CLANG_TRY_TRAITS
+
+#ifndef __cplusplus
+#error "<try_traits> is a C++ header"
+#endif
+
+namespace std {
+
+// Declared, intentionally not defined: only specializations are complete.
+template <class _Tp> struct try_traits;
+
+#if __cplusplus >= 202002L
+// True if 'operand??' may appear in a function returning _Ret.
+template <class _Tp> _Tp &&__try_declval() noexcept;
+
+template <class _Operand, class _Ret>
+concept propagates_to =
+    requires {
+      try_traits<__remove_cvref(_Operand)>::has_value(__try_declval<_Operand>());
+      try_traits<__remove_cvref(_Operand)>::value(__try_declval<_Operand>());
+    } &&
+    __is_convertible(
+        decltype(try_traits<__remove_cvref(_Operand)>::residual(
+            __try_declval<_Operand>())),
+        _Ret);
+#endif
+
+} // namespace std
+
+#endif // __CLANG_TRY_TRAITS

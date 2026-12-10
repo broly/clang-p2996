@@ -44,7 +44,7 @@ using namespace clang;
 
 namespace {
 
-enum class TryKind { Unsupported, Optional, Expected };
+enum class TryKind { Unsupported, Optional, Expected, Custom };
 
 /// Classify the (non-dependent) operand type.
 TryKind classifyOperand(QualType T) {
@@ -77,6 +77,27 @@ bool lookupInStd(Sema &S, StringRef Name, SourceLocation Loc,
   if (!Std)
     return false;
   return S.LookupQualifiedName(R, Std) && !R.isAmbiguous();
+}
+
+/// Find a complete 'std::try_traits<remove_cvref_t<T>>', or a null type. The
+/// primary template of the header is declared but not defined, so only a user
+/// specialization is complete.
+QualType lookupTryTraits(Sema &S, SourceLocation Loc, QualType OperandTy) {
+  LookupResult R(S, &S.Context.Idents.get("try_traits"), Loc,
+                 Sema::LookupOrdinaryName);
+  if (!lookupInStd(S, "try_traits", Loc, R) || !R.isSingleResult())
+    return QualType();
+  auto *CTD = dyn_cast<ClassTemplateDecl>(R.getFoundDecl());
+  if (!CTD)
+    return QualType();
+  QualType Arg = OperandTy.getNonReferenceType().getUnqualifiedType();
+  TemplateArgumentListInfo Args(Loc, Loc);
+  Args.addArgument(TemplateArgumentLoc(
+      TemplateArgument(Arg), S.Context.getTrivialTypeSourceInfo(Arg, Loc)));
+  QualType T = S.CheckTemplateIdType(TemplateName(CTD), Loc, Args);
+  if (T.isNull() || !S.isCompleteType(Loc, T))
+    return QualType();
+  return T;
 }
 
 } // namespace
@@ -116,7 +137,10 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   }
 
   QualType OperandTy = Operand->getType();
-  TryKind Kind = classifyOperand(OperandTy);
+  // A user specialization of std::try_traits wins over the built-in operands.
+  QualType TraitsTy = lookupTryTraits(*this, OpLoc, OperandTy);
+  TryKind Kind =
+      TraitsTy.isNull() ? classifyOperand(OperandTy) : TryKind::Custom;
   if (Kind == TryKind::Unsupported) {
     Diag(OpLoc, diag::err_try_unsupported_operand)
         << OperandTy << "??" << Operand->getSourceRange();
@@ -163,8 +187,30 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     return OperandIsLValue ? Ref : asXValue(*this, Ref);
   };
 
+  // std::try_traits<T>::name(args...)
+  TypeSourceInfo *TraitsTSI =
+      TraitsTy.isNull() ? nullptr
+                        : Context.getTrivialTypeSourceInfo(TraitsTy, OpLoc);
+  auto CallTraits = [&](StringRef Name, Expr *Arg) -> ExprResult {
+    CXXScopeSpec SS;
+    SS.Extend(Context, TraitsTSI->getTypeLoc(), OpLoc);
+    DeclarationNameInfo NI(&Context.Idents.get(Name), OpLoc);
+    ExprResult Fn = BuildQualifiedDeclarationNameExpr(SS, NI, false);
+    if (Fn.isInvalid())
+      return ExprError();
+    Expr *Args[] = {Arg};
+    return BuildCallExpr(S, Fn.get(), OpLoc, Args, OpLoc);
+  };
+
   // if (!__try_value) return <failure>;
-  ExprResult NotRes = BuildUnaryOp(S, OpLoc, UO_LNot, MakeRef());
+  Expr *Test = MakeRef();
+  if (Kind == TryKind::Custom) {
+    ExprResult Has = CallTraits("has_value", Test);
+    if (Has.isInvalid())
+      return Fail();
+    Test = Has.get();
+  }
+  ExprResult NotRes = BuildUnaryOp(S, OpLoc, UO_LNot, Test);
   if (NotRes.isInvalid())
     return Fail();
   ConditionResult Cond =
@@ -173,7 +219,9 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     return Fail();
 
   ExprResult Failure;
-  if (Kind == TryKind::Optional) {
+  if (Kind == TryKind::Custom) {
+    Failure = CallTraits("residual", MakeForwarded());
+  } else if (Kind == TryKind::Optional) {
     // std::nullopt
     LookupResult R(*this, &Context.Idents.get("nullopt"), OpLoc,
                    LookupOrdinaryName);
@@ -236,7 +284,10 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
        Operand->getSourceRange()});
 
   // *fwd(__try_value)
-  ExprResult Value = BuildUnaryOp(S, OpLoc, UO_Deref, MakeForwarded());
+  ExprResult Value =
+      Kind == TryKind::Custom
+          ? CallTraits("value", MakeForwarded())
+          : BuildUnaryOp(S, OpLoc, UO_Deref, MakeForwarded());
   if (Value.isInvalid())
     return Fail();
   Value = ActOnStmtExprResult(Value);

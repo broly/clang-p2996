@@ -126,7 +126,7 @@ Task<int, long> awaited(bool) {
 }
 Task<int, long> awaited_unparenthesized(bool) {
   int v = co_await awaitable()??; // expected-error {{type 'ExpAwaitable' does not support the error propagation operator '??'}}
-  // expected-note@-1 {{supported operands are 'std::optional' and 'std::expected'}}
+  // expected-note@-1 {{supported operands are 'std::optional', 'std::expected' and types with a 'std::try_traits' specialization (include <try_traits>)}}
   co_return v;
 }
 

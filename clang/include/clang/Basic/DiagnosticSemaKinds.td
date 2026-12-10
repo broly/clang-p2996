@@ -13559,15 +13559,14 @@ def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 
 // Error propagation operator 'expr??'
 def err_try_outside_function : Error<
   "the error propagation operator '%0' can only be used inside a function body">;
-def err_try_in_unsupported_context : Error<
-  "the error propagation operator '%0' cannot be used in this context">;
 def err_try_deduced_return_type : Error<
   "the error propagation operator '%0' cannot be used in a function with a "
   "deduced return type; give it an explicit return type">;
 def err_try_unsupported_operand : Error<
   "type %0 does not support the error propagation operator '%1'">;
 def note_try_supported_operands : Note<
-  "supported operands are 'std::optional' and 'std::expected'">;
+  "supported operands are 'std::optional', 'std::expected' and types with a "
+  "'std::try_traits' specialization (include <try_traits>)">;
 def err_try_cannot_propagate : Error<
   "cannot propagate the failure of %0 from a function returning %1">;
 } // end of sema component.
