@@ -64,11 +64,28 @@ template <class T, class E> class expected {
 public:
   constexpr expected(T v) : ok(true), val(v) {}
   template <class G>
+    requires __is_constructible(E, const G &)
   constexpr expected(unexpected<G> u) : ok(false), err(u.error()) {}
   constexpr explicit operator bool() const { return ok; }
   constexpr bool has_value() const { return ok; }
   constexpr T &operator*() & { return val; }
   constexpr T &&operator*() && { return static_cast<T &&>(val); }
+  constexpr E &error() & { return err; }
+  constexpr E &&error() && { return static_cast<E &&>(err); }
+};
+
+template <class E> class expected<void, E> {
+  bool ok;
+  E err;
+
+public:
+  constexpr expected() : ok(true), err() {}
+  template <class G>
+    requires __is_constructible(E, const G &)
+  constexpr expected(unexpected<G> u) : ok(false), err(u.error()) {}
+  constexpr explicit operator bool() const { return ok; }
+  constexpr bool has_value() const { return ok; }
+  constexpr void operator*() const {}
   constexpr E &error() & { return err; }
   constexpr E &&error() && { return static_cast<E &&>(err); }
 };

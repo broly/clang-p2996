@@ -4270,6 +4270,11 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       T.isOSzOS();
   Opts.Trigraphs =
       Args.hasFlag(OPT_ftrigraphs, OPT_fno_trigraphs, Opts.Trigraphs);
+  // '??' is the error propagation operator: '??)' and '??>' must not be
+  // replaced by ']' and '}' in the strict modes where trigraphs are on by
+  // default. An explicit -ftrigraphs still wins.
+  if (Opts.ErrorPropagation && !Args.hasArg(OPT_ftrigraphs))
+    Opts.Trigraphs = false;
 
   Opts.ZOSExt =
       Args.hasFlag(OPT_fzos_extensions, OPT_fno_zos_extensions, T.isOSzOS());
