@@ -1259,13 +1259,16 @@ static char GetTrigraphCharForLetter(char Letter) {
 /// prefixed with ??, emit a trigraph warning.  If trigraphs are enabled,
 /// return the result character.  Finally, emit a warning about trigraph use
 /// whether trigraphs are enabled or not.
-static char DecodeTrigraphChar(const char *CP, Lexer *L, bool Trigraphs) {
+static char DecodeTrigraphChar(const char *CP, Lexer *L, bool Trigraphs,
+                               bool WarnIfIgnored = true) {
   char Res = GetTrigraphCharForLetter(*CP);
   if (!Res)
     return Res;
 
   if (!Trigraphs) {
-    if (L && !L->isLexingRawMode())
+    // With -ferror-propagation '??)' and friends are the error propagation
+    // operator followed by a token, not a mistyped trigraph.
+    if (L && !L->isLexingRawMode() && WarnIfIgnored)
       L->Diag(CP-2, diag::trigraph_ignored);
     return 0;
   }
@@ -1465,7 +1468,8 @@ Slash:
     // If this is actually a legal trigraph (not something like "??x"), emit
     // a trigraph warning.  If so, and if trigraphs are enabled, return it.
     if (char C = DecodeTrigraphChar(Ptr + 2, Tok ? this : nullptr,
-                                    LangOpts.Trigraphs)) {
+                                    LangOpts.Trigraphs,
+                                    /*WarnIfIgnored=*/!LangOpts.ErrorPropagation)) {
       // Remember that this token needs to be cleaned.
       if (Tok) Tok->setFlag(Token::NeedsCleaning);
 

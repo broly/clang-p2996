@@ -112,6 +112,24 @@ Task<int, long> lambda_in_coroutine(bool b) {
   co_return l();
 }
 
+// Postfix '??' binds tighter than 'co_await', unlike '.await?' in Rust:
+// 'co_await x??' is 'co_await (x??)', so the awaited expression is the operand.
+struct ExpAwaitable {
+  bool await_ready() noexcept { return true; }
+  void await_suspend(std::coroutine_handle<>) noexcept {}
+  std::expected<int, long> await_resume() noexcept;
+};
+ExpAwaitable awaitable();
+Task<int, long> awaited(bool) {
+  int v = (co_await awaitable())??;
+  co_return v;
+}
+Task<int, long> awaited_unparenthesized(bool) {
+  int v = co_await awaitable()??; // expected-error {{type 'ExpAwaitable' does not support the error propagation operator '??'}}
+  // expected-note@-1 {{supported operands are 'std::optional' and 'std::expected'}}
+  co_return v;
+}
+
 // A plain function is not a coroutine and keeps using 'return'.
 std::optional<int> plain(bool b) {
   int v = maybe(b)??;

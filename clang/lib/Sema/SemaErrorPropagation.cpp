@@ -85,7 +85,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
                                            Expr *Operand) {
   FunctionDecl *FD = getCurFunctionDecl(/*AllowLambda=*/true);
   if (!FD) {
-    Diag(OpLoc, diag::err_try_outside_function);
+    Diag(OpLoc, diag::err_try_outside_function) << "??";
     return ExprError();
   }
   // The failure value ('std::nullopt', 'std::unexpected<E>') is not the type
@@ -93,7 +93,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   // Clang deduces again at every 'return' of such a function, even after the
   // type is known, so this holds for the whole body.
   if (FD->getReturnType()->getContainedAutoType()) {
-    Diag(OpLoc, diag::err_try_deduced_return_type);
+    Diag(OpLoc, diag::err_try_deduced_return_type) << "??";
     return ExprError();
   }
 
@@ -119,7 +119,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   TryKind Kind = classifyOperand(OperandTy);
   if (Kind == TryKind::Unsupported) {
     Diag(OpLoc, diag::err_try_unsupported_operand)
-        << OperandTy << Operand->getSourceRange();
+        << OperandTy << "??" << Operand->getSourceRange();
     Diag(OpLoc, diag::note_try_supported_operands);
     return ExprError();
   }
@@ -179,7 +179,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
                    LookupOrdinaryName);
     if (!lookupInStd(*this, "nullopt", OpLoc, R)) {
       Diag(OpLoc, diag::err_try_unsupported_operand)
-          << OperandTy << Operand->getSourceRange();
+          << OperandTy << "??" << Operand->getSourceRange();
       return Fail();
     }
     CXXScopeSpec SS;
@@ -205,7 +205,7 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
     if (!lookupInStd(*this, "unexpected", OpLoc, R) ||
         !R.isSingleResult() || !isa<ClassTemplateDecl>(R.getFoundDecl())) {
       Diag(OpLoc, diag::err_try_unsupported_operand)
-          << OperandTy << Operand->getSourceRange();
+          << OperandTy << "??" << Operand->getSourceRange();
       return Fail();
     }
     TemplateName TN(cast<ClassTemplateDecl>(R.getFoundDecl()));

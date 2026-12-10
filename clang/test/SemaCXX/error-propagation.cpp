@@ -76,6 +76,72 @@ struct S {
   int x = maybe_int(true)??; // expected-error {{the error propagation operator '??' can only be used inside a function body}}
 };
 
+// Rust-style patterns ------------------------------------------------------
+
+// Result<(), E>: an expected<void, E> operand used as a statement.
+std::expected<void, int> maybe_void(bool);
+std::expected<int, int> void_statement(bool b) {
+  maybe_void(b)??;
+  (b ? maybe_void(b) : maybe_void(!b))??;
+  return 1;
+}
+
+// Chains and nesting: 'a()??.b()??' and '(x??)??' for optional<optional<T>>.
+struct Inner { std::optional<int> get() const; };
+std::optional<Inner> maybe_inner(bool);
+std::optional<int> chain(bool b) { return maybe_inner(b)??.get()??; }
+std::optional<std::optional<int>> maybe_nested(bool);
+std::optional<int> nested(bool b) { return (maybe_nested(b)??)??; }
+
+// Short circuit, conditional operator, loops, conditions and switch.
+std::optional<int> shapes(bool c, std::optional<int> o) {
+  bool r = c && maybe_int(c)?? > 0;
+  int a = c ? maybe_int(c)?? : 2;
+  int b = c ? 2 : maybe_int(c)??;
+  int d = (o??) ? 1 : 2;
+  for (int i = 0; i < maybe_int(c)??; ++i) {}
+  while (auto v = maybe_int(c)??) { break; }
+  if (maybe_int(c)?? > 0) {}
+  switch (maybe_int(c)??) { case 0: break; }
+  return r + a + b + d;
+}
+
+// 'a ? b : c' with no '??' is untouched even next to '?' tokens.
+int ternary_chain(int *p, int *q) { return p ? q ? 1 : 2 : 3; }
+
+// A converting error type, a type-erased one, and a failing conversion.
+struct IoError { int code; };
+struct MyError { MyError(IoError); };
+std::expected<int, IoError> io(bool);
+std::expected<int, MyError> from_io(bool b) { return io(b)??; }
+struct NoConv {};
+std::expected<int, NoConv> no_conv(bool b) {
+  return io(b)??; // expected-error {{cannot propagate the failure of 'std::expected<int, IoError>' from a function returning 'std::expected<int, NoConv>'}}
+}
+
+// A different Try family is not converted, as in Rust (Option into Result).
+std::expected<int, int> opt_in_expected(std::optional<int> o) {
+  return o??; // expected-error {{cannot propagate the failure of 'std::optional<int>' from a function returning 'std::expected<int, int>'}}
+}
+
+// 'main' returns int: nothing to propagate into.
+int main() {
+  return maybe_int(true)??; // expected-error {{cannot propagate the failure of 'std::optional<int>' from a function returning 'int'}}
+}
+
+// constexpr: the success path is a constant expression; the failure path is
+// not yet, because the evaluator cannot leave a statement expression with a
+// 'return' (a known FIXME of ExprConstant.cpp).
+constexpr std::expected<int, int> cg(int v) {
+  if (v > 0)
+    return v;
+  return std::unexpected(-1);
+}
+constexpr std::expected<int, int> cf(int v) { return cg(v)?? + 1; } // expected-note {{this use of statement expressions is not supported in a constant expression}}
+static_assert(cf(1).has_value());
+static_assert(!cf(-1).has_value()); // expected-error {{static assertion expression is not an integral constant expression}} \
+                                    // expected-note {{in call to 'cf(-1)'}}
+
 // The conditional operator keeps working.
 int cond(bool a, bool b) { return a ? 1 : b ? 2 : 3; }
 int cond2(int *p) { return p ? *p : 0; }

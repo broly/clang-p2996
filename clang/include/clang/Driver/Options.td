@@ -3629,7 +3629,7 @@ defm metaclasses : BoolFOption<"metaclasses",
 defm error_propagation : BoolFOption<"error-propagation",
   LangOpts<"ErrorPropagation">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable the experimental error propagation operator 'expr??'">,
+          "Enable the experimental error propagation operator expr??">,
   NegFlag<SetFalse>>;
 defm reflection_latest : BoolFOption<"reflection-latest",
   LangOpts<"ReflectionLatest">, DefaultFalse,
