@@ -120,3 +120,16 @@ instantiated. A `UO_Try` node never reaches CodeGen or the constant evaluator.
 | Sema | `BuildErrorPropagationExpr` in `lib/Sema/SemaErrorPropagation.cpp`, called from `Sema::BuildUnaryOp` |
 | Dependent form | `UO_Try` in `OperationKinds.def` |
 | Tests | `clang/test/SemaCXX/error-propagation*.cpp`, `clang/test/CodeGenCXX/error-propagation.cpp`, `clang/test/Driver/error-propagation.c` |
+
+## Example: an `anyhow`-style error library
+
+[`docs/examples/anyhow.hpp`](examples/anyhow.hpp) is a small C++23 take on Rust's `anyhow`, built
+on `std::expected` and `??` (no further compiler support): a type-erased `anyhow::Error` that any
+error converts into, `context` / `with_context` for `expected` and `optional`, `bail`, `ensure`,
+`format_err`, the error chain, `downcast_ref`, and `{}` / `{:#}` / `{:?}` formatting.
+[`anyhow_demo.cpp`](examples/anyhow_demo.cpp) exercises all of it with 34 self-checks:
+
+```
+clang++ -std=c++23 -ferror-propagation docs/examples/anyhow_demo.cpp -o anyhow_demo && ./anyhow_demo
+```
+
