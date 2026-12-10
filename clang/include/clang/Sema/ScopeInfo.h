@@ -185,6 +185,20 @@ public:
   /// First 'return' statement in the current function.
   SourceLocation FirstReturnLoc;
 
+  /// A '??' (-ferror-propagation) whose early exit is not built yet. Whether
+  /// the exit is a 'return' or a 'co_return' depends on whether the function
+  /// is a coroutine, which is only known once the whole body has been seen.
+  struct ErrorPropagationSite {
+    /// The 'if (!value) {}' built for the operator; its body is filled in.
+    IfStmt *If;
+    /// What is returned on failure, e.g. 'std::nullopt'.
+    Expr *Failure;
+    SourceLocation Loc;
+    QualType OperandType;
+    SourceRange OperandRange;
+  };
+  SmallVector<ErrorPropagationSite, 1> ErrorPropagationSites;
+
   /// First C++ 'try' or ObjC @try statement in the current function.
   SourceLocation FirstCXXOrObjCTryLoc;
   enum { TryLocIsCXX, TryLocIsObjC, Unknown } FirstTryType = Unknown;

@@ -7540,6 +7540,11 @@ public:
   /// on failure and yields the contained value on success.
   ExprResult BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
                                        Expr *Operand);
+
+  /// Build the early exits of the '??' operators of the current function:
+  /// 'co_return' if it turned out to be a coroutine, 'return' otherwise.
+  /// Called at the end of the function body.
+  void FinishErrorPropagationSites(FunctionDecl *FD);
   void ActOnStmtExprError();
 
   // __builtin_offsetof(type, identifier(.identifier|[expr])*)
