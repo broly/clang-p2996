@@ -31,7 +31,24 @@ template <class T, class E> struct Task {
     void return_value(std::expected<T, E>);
     void unhandled_exception();
   };
+  Task() = default;
+  Task(std::unexpected<E>); // so that a plain function can return a failure
 };
+
+// A task whose promise is found through std::coroutine_traits, with no
+// 'promise_type' member in the type itself.
+struct TraitsTask {};
+namespace std {
+template <class... Args> struct coroutine_traits<TraitsTask, Args...> {
+  struct promise_type {
+    TraitsTask get_return_object();
+    suspend_never initial_suspend() noexcept;
+    suspend_never final_suspend() noexcept;
+    void return_value(expected<int, long>);
+    void unhandled_exception();
+  };
+};
+} // namespace std
 
 // A task that only supports 'co_return;'.
 struct VoidTask {
@@ -73,6 +90,26 @@ Task<int, long> converted(bool b) {
 VoidTask no_value(bool b) {
   int v = fallible(b)??; // expected-error {{no member named 'return_value' in 'VoidTask::promise_type'}}
   co_return;
+}
+
+// Whether the function is a coroutine does not depend on its return type nor
+// on where the first co_* keyword is: '??' comes first here, and the type has
+// no 'promise_type' member.
+TraitsTask traits(bool b) {
+  int v = fallible(b)??;
+  co_return v;
+}
+
+// A function that returns a task but is not a coroutine keeps using 'return',
+// as does a lambda inside a coroutine that is not a coroutine itself.
+Task<int, long> not_a_coroutine(bool b) {
+  int v = fallible(b)??;
+  return Task<int, long>();
+}
+Task<int, long> lambda_in_coroutine(bool b) {
+  auto l = [&]() -> std::expected<int, long> { return fallible(b)?? + 1; };
+  co_await later();
+  co_return l();
 }
 
 // A plain function is not a coroutine and keeps using 'return'.

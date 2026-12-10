@@ -16231,6 +16231,11 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
   FunctionScopeInfo *FSI = getCurFunction();
   FunctionDecl *FD = dcl ? dcl->getAsFunction() : nullptr;
 
+  // Now that the whole body has been seen it is known whether the function is
+  // a coroutine, which decides how '??' leaves it.
+  if (FD && !FSI->ErrorPropagationSites.empty())
+    FinishErrorPropagationSites(FD);
+
   if (FSI->UsesFPIntrin && FD && !FD->hasAttr<StrictFPAttr>())
     FD->addAttr(StrictFPAttr::CreateImplicit(Context));
 

@@ -16,10 +16,16 @@
 //       *fwd(__try_value); })
 //
 //  where fwd is std::move for an rvalue operand and the identity for an
-//  lvalue one (an lvalue operand is never moved from). In a coroutine the
-//  'return' is a 'co_return'. While the operand or
-//  the return type of the enclosing function is dependent the operator is kept
-//  as a UO_Try UnaryOperator and rebuilt by TreeTransform on instantiation.
+//  lvalue one (an lvalue operand is never moved from).
+//
+//  The 'return' is a 'co_return' if the function is a coroutine. A 'co_*'
+//  keyword may come after the '??', so the body of the 'if' is left empty and
+//  filled in by FinishErrorPropagationSites at the end of the function, when
+//  Clang knows whether it is a coroutine.
+//
+//  While the operand or the return type of the enclosing function is
+//  dependent the operator is kept as a UO_Try UnaryOperator and rebuilt by
+//  TreeTransform on instantiation.
 //
 //===----------------------------------------------------------------------===//
 
@@ -73,24 +79,6 @@ bool lookupInStd(Sema &S, StringRef Name, SourceLocation Loc,
   return S.LookupQualifiedName(R, Std) && !R.isAmbiguous();
 }
 
-/// Whether the function is (or, judging by its return type, is going to be) a
-/// coroutine. Clang only learns that a function is a coroutine at its first
-/// 'co_*' keyword, which may come after the first '??', so also look for the
-/// 'promise_type' member that coroutine return types such as tasks and
-/// generators provide. Types that are made coroutine types only through a
-/// 'std::coroutine_traits' specialization are not recognised before the first
-/// 'co_*' keyword.
-bool isCoroutineFunction(Sema &S, FunctionDecl *FD, SourceLocation Loc) {
-  if (S.getCurFunction() && S.getCurFunction()->isCoroutine())
-    return true;
-  const CXXRecordDecl *RD = FD->getReturnType()->getAsCXXRecordDecl();
-  if (!RD || !RD->hasDefinition())
-    return false;
-  LookupResult R(S, &S.Context.Idents.get("promise_type"), Loc,
-                 Sema::LookupOrdinaryName);
-  return S.LookupQualifiedName(R, const_cast<CXXRecordDecl *>(RD));
-}
-
 } // namespace
 
 ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
@@ -137,9 +125,6 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   }
 
   const bool OperandIsLValue = Operand->isLValue();
-  // In a coroutine the failure is delivered with 'co_return', to the promise,
-  // instead of with 'return'.
-  const bool InCoroutine = isCoroutineFunction(*this, FD, OpLoc);
 
   // Build the failure value (what is returned) before touching the AST so that
   // a bad setup is diagnosed without leaving half-built state behind.
@@ -235,28 +220,20 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
   if (Failure.isInvalid())
     return Fail();
 
-  // Diagnose the common mistake with a clearer message than the one produced
-  // by the implicit conversion in the return statement.
-  QualType RetTy = FD->getReturnType();
-  if (!InCoroutine && !RetTy->isDependentType() && !RetTy->isUndeducedType()) {
-    InitializedEntity Entity =
-        InitializedEntity::InitializeResult(OpLoc, RetTy);
-    if (!CanPerformCopyInitialization(Entity, Failure)) {
-      Diag(OpLoc, diag::err_try_cannot_propagate)
-          << OperandTy << RetTy << Operand->getSourceRange();
-      return Fail();
-    }
-  }
-
-  StmtResult RetS = InCoroutine ? BuildCoreturnStmt(OpLoc, Failure.get())
-                                : BuildReturnStmt(OpLoc, Failure.get());
-  if (RetS.isInvalid())
-    return Fail();
+  // The early exit is a 'return', or a 'co_return' in a coroutine, and whether
+  // this function is a coroutine is only known once its whole body has been
+  // seen (a 'co_await' may follow the '??'). Leave the body empty for now and
+  // fill it in at the end of the function, see FinishErrorPropagationSites.
+  Stmt *EmptyBody = CompoundStmt::Create(Context, {}, FPOptionsOverride(),
+                                         OpLoc, OpLoc);
   StmtResult IfS =
       ActOnIfStmt(OpLoc, IfStatementKind::Ordinary, OpLoc, /*InitStmt=*/nullptr,
-                  Cond, OpLoc, RetS.get(), SourceLocation(), nullptr);
+                  Cond, OpLoc, EmptyBody, SourceLocation(), nullptr);
   if (IfS.isInvalid())
     return Fail();
+  getCurFunction()->ErrorPropagationSites.push_back(
+      {cast<IfStmt>(IfS.get()), Failure.get(), OpLoc, OperandTy,
+       Operand->getSourceRange()});
 
   // *fwd(__try_value)
   ExprResult Value = BuildUnaryOp(S, OpLoc, UO_Deref, MakeForwarded());
@@ -280,4 +257,35 @@ ExprResult Sema::BuildErrorPropagationExpr(Scope *S, SourceLocation OpLoc,
 
   return BuildStmtExpr(OpLoc, Compound.get(), OpLoc,
                        S ? getTemplateDepth(S) : 0);
+}
+
+void Sema::FinishErrorPropagationSites(FunctionDecl *FD) {
+  sema::FunctionScopeInfo *FSI = getCurFunction();
+  auto Sites = std::move(FSI->ErrorPropagationSites);
+  FSI->ErrorPropagationSites.clear();
+  const bool IsCoroutine = FSI->isCoroutine();
+
+  for (auto &Site : Sites) {
+    StmtResult Exit;
+    if (IsCoroutine) {
+      // Delivered to the promise: 'return_value' decides what is accepted.
+      Exit = BuildCoreturnStmt(Site.Loc, Site.Failure);
+    } else {
+      // Diagnose the common mistake with a clearer message than the one of the
+      // implicit conversion in the return statement.
+      QualType RetTy = FD->getReturnType();
+      if (!RetTy->isDependentType() && !RetTy->isUndeducedType()) {
+        InitializedEntity Entity =
+            InitializedEntity::InitializeResult(Site.Loc, RetTy);
+        if (!CanPerformCopyInitialization(Entity, Site.Failure)) {
+          Diag(Site.Loc, diag::err_try_cannot_propagate)
+              << Site.OperandType << RetTy << Site.OperandRange;
+          continue;
+        }
+      }
+      Exit = BuildReturnStmt(Site.Loc, Site.Failure);
+    }
+    if (Exit.isUsable())
+      Site.If->setThen(Exit.get());
+  }
 }
