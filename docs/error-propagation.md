@@ -13,7 +13,21 @@ std::expected<Config, Error> load(std::string_view path) {
 }
 ```
 
-`e??` is a postfix operator with the precedence of `++`. The two `?` must be adjacent (`? ?` is
+`e??` is a postfix operator with the precedence of `++`, so it chains with `.` and `->` and the
+chain is evaluated left to right, leaving at the first failing step:
+
+```c++
+auto result = foo()??.bar()??.baz()??;   // each step returns optional or expected
+```
+
+Each step must return an `optional` or an `expected`, and all of them must be convertible to the
+function's own return type (an `optional` is never converted to an `expected`, as in Rust).
+
+**Precedence with `co_await`.** In Rust `.await?` reads left to right; in C++ `co_await` is a unary
+operator that binds *looser* than a postfix one, so `co_await x??` is `co_await (x??)`. Write
+`(co_await x)??`.
+
+The two `?` must be adjacent (`? ?` is
 not the operator, and `a ? b : c` is unaffected). It is rewritten in Sema into a GNU statement
 expression:
 
@@ -87,9 +101,14 @@ instantiated. A `UO_Try` node never reaches CodeGen or the constant evaluator.
   expensive move this is measurable.
 - Temporaries of the operand live until the end of the full expression, as for any statement
   expression; on the failure path they are destroyed by the `return`.
-- With `-std=c++14` or older and trigraphs enabled, `??` followed by one of `=/'()!<>-` is a
-  trigraph and is replaced by the preprocessor. Use `-fno-trigraphs`, or C++17 and later where
-  trigraphs are gone.
+- `??` is lexed as two `?` tokens, so `??)`, `??>` and `??-` would be trigraphs. With
+  `-ferror-propagation` trigraphs are therefore off by default, also in the strict C++11/14 modes
+  where they are normally on, and the "trigraph ignored" warning is not issued. An explicit
+  `-ftrigraphs` still turns them on, and then `f(g()??)` is `f(g()]`.
+- **`constexpr`:** the success path is a constant expression, the failure path is not yet. The
+  evaluator cannot leave a statement expression with a `return` (a long-standing FIXME in
+  `ExprConstant.cpp`), so `static_assert(!f(-1).has_value())` is rejected with "this use of
+  statement expressions is not supported in a constant expression".
 - Tooling that does not run this compiler (clangd built from upstream, IDEs) will not parse `??`.
 
 ## Implementation notes
