@@ -41,10 +41,33 @@ leaves the lambda, not the enclosing function.
 
 Only inside a function body (including lambdas) that has an explicit return type: with `auto`
 (or `decltype(auto)`) the failure value, say `std::nullopt`, would take part in the deduction of
-every `return`, so `??` is rejected there. Not at namespace scope, in default member
-initializers, or in a coroutine (use `co_return` and `co_await` there). Pointers and other types
+every `return`, so `??` is rejected there. Not at namespace scope or in default member
+initializers. Pointers and other types
 are rejected with *type 'T' does not support the error propagation operator*: a null pointer has
 no natural failure value to return, so wrap it (`maybe(p)??`) or write the check.
+
+## Coroutines
+
+In a coroutine the failure is delivered with `co_return`, so the promise receives it:
+
+```c++
+Task<Config, Error> load(std::string_view path) {   // promise: return_value(std::expected<Config, Error>)
+  auto text = co_await read_file(path);              // suspends
+  Config cfg = parse(text)??;                        // on failure: co_return std::unexpected(...)
+  co_return cfg;
+}
+```
+
+`return_value` decides what is accepted, so the function's own return type does not have to be an
+`std::expected`; an error type convertible to the promise's is fine. A promise with only
+`return_void` rejects `??` with the usual "no member named 'return_value'" error. `??` may follow a
+`co_await` or be the first statement.
+
+Clang learns that a function is a coroutine at its first `co_*` keyword, which can come after the
+first `??`. To cope, a function whose return type has a `promise_type` member is treated as a
+coroutine from the start. A return type that becomes a coroutine type only through a
+`std::coroutine_traits` specialization is recognised once a `co_*` keyword has been seen; put
+`??` after it, or give the type a `promise_type` member.
 
 ## Templates
 
