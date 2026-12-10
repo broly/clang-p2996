@@ -67,7 +67,7 @@ void returns_void(std::optional<int> o) {
 
 std::optional<int> bad_operand(int i) {
   return i??; // expected-error {{type 'int' does not support the error propagation operator '??'}}
-  // expected-note@-1 {{supported operands are 'std::optional' and 'std::expected'}}
+  // expected-note@-1 {{supported operands are 'std::optional', 'std::expected' and types with a 'std::try_traits' specialization (include <try_traits>)}}
 }
 
 std::optional<int> in_global_init = maybe_int(true)??; // expected-error {{the error propagation operator '??' can only be used inside a function body}}

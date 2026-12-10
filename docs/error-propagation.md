@@ -51,6 +51,39 @@ failure converts: `std::nullopt` into any `std::optional<U>`, `std::unexpected<E
 *cannot propagate the failure of 'X' from a function returning 'Y'*. In a lambda the `return`
 leaves the lambda, not the enclosing function.
 
+## Custom types: `std::try_traits`
+
+`std::optional` and `std::expected` are built in. Any other type opts in by
+specializing `std::try_traits`, declared in `<try_traits>`, a header that ships
+in the compiler's resource directory (no extension, like `<coroutine>`). The
+primary template is declared but not defined, so a type without a
+specialization is rejected with a note pointing here.
+
+```c++
+#include <try_traits>
+
+template <class T> struct Result { /* ... */ };
+
+template <class T> struct std::try_traits<Result<T>> {
+  static bool has_value(const Result<T>& r);                  // continue?
+  template <class R> static decltype(auto) value(R&& r);      // success value
+  template <class R> static auto residual(R&& r);             // what to return
+};
+```
+
+The key is the operand type without reference and cv-qualifiers. `e??` means:
+`auto&& t = e; if (!has_value(t)) return residual(fwd(t)); value(fwd(t))`,
+where `fwd` keeps an lvalue operand an lvalue and turns an rvalue into an
+xvalue. Inside a coroutine the exit is `co_return`. The residual must convert
+to the function's return type, so the return type typically has a converting
+constructor from it (like `std::expected` from `std::unexpected`).
+
+A specialization takes precedence over the built-in support. Pointers are not
+supported by default; a `try_traits<T*>` whose `residual` is `nullptr` opts them
+in (see `clang/test/SemaCXX/error-propagation-traits.cpp`). In C++20,
+`std::propagates_to<Operand, Ret>` tests whether `Operand??` can appear in a
+function returning `Ret`.
+
 ## Where it is allowed
 
 Only inside a function body (including lambdas) that has an explicit return type: with `auto`
