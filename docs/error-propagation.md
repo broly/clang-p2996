@@ -122,27 +122,9 @@ When the operand or the enclosing function's return type is dependent, the opera
 AST as a `UnaryOperator` with opcode `UO_Try` and is rebuilt (and rewritten) when the template is
 instantiated. A `UO_Try` node never reaches CodeGen or the constant evaluator.
 
-## Limitations (prototype)
+## Limitations
 
-- The result is a prvalue (the value of a statement expression), not an lvalue: `(*p)??` style
-  access that must alias the contained object is not possible. A dedicated AST node would lift
-  this.
-- The two supported operand types are recognised by name in namespace `std`; there is no
-  customization point yet.
-- The contained value is moved once more than strictly necessary: the result of a statement
-  expression is a prvalue that is not subject to guaranteed copy elision. For types with an
-  expensive move this is measurable.
-- Temporaries of the operand live until the end of the full expression, as for any statement
-  expression; on the failure path they are destroyed by the `return`.
-- `??` is lexed as two `?` tokens, so `??)`, `??>` and `??-` would be trigraphs. With
-  `-ferror-propagation` trigraphs are therefore off by default, also in the strict C++11/14 modes
-  where they are normally on, and the "trigraph ignored" warning is not issued. An explicit
-  `-ftrigraphs` still turns them on, and then `f(g()??)` is `f(g()]`.
-- **`constexpr`:** the success path is a constant expression, the failure path is not yet. The
-  evaluator cannot leave a statement expression with a `return` (a long-standing FIXME in
-  `ExprConstant.cpp`), so `static_assert(!f(-1).has_value())` is rejected with "this use of
-  statement expressions is not supported in a constant expression".
-- Tooling that does not run this compiler (clangd built from upstream, IDEs) will not parse `??`.
+Maintained in [limitations.md](limitations.md) (entries `EP-*`).
 
 ## Implementation notes
 
