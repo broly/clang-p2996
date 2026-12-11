@@ -7424,6 +7424,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // -fmetaclasses is likewise off by default.
   Args.addOptInFlag(CmdArgs, options::OPT_fmetaclasses,
                     options::OPT_fno_metaclasses);
+  // -fpostfix-coawait is likewise off by default.
+  Args.addOptInFlag(CmdArgs, options::OPT_fpostfix_coawait,
+                    options::OPT_fno_postfix_coawait);
   // -freflection-latest is likewise off by default.
   Args.addOptInFlag(CmdArgs, options::OPT_freflection_latest,
                     options::OPT_fno_reflection_latest);

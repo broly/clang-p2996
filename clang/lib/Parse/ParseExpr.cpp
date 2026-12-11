@@ -1989,6 +1989,16 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       tok::TokenKind OpKind = Tok.getKind();
       SourceLocation OpLoc = ConsumeToken();  // Eat the "." or "->" token.
 
+      // postfix-expression: p-e '.' 'co_await'   [-fpostfix-coawait]
+      // Same as '(co_await p-e)', but it chains: 'f().co_await.g().co_await'.
+      if (OpKind == tok::period && Tok.is(tok::kw_co_await) &&
+          getLangOpts().PostfixCoawait && getLangOpts().CPlusPlus) {
+        SourceLocation CoawaitLoc = ConsumeToken();
+        if (!LHS.isInvalid())
+          LHS = Actions.ActOnCoawaitExpr(getCurScope(), CoawaitLoc, LHS.get());
+        break;
+      }
+
       CXXScopeSpec SS;
       ParsedType ObjectType;
       bool MayBePseudoDestructor = false;
