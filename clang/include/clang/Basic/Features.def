@@ -330,6 +330,7 @@ FEATURE(entity_proxy_reflection, LangOpts.EntityProxyReflection)
 FEATURE(reflection_latest, LangOpts.ReflectionLatest)
 FEATURE(metaclasses, LangOpts.Metaclasses)
 FEATURE(error_propagation, LangOpts.ErrorPropagation)
+FEATURE(postfix_coawait, LangOpts.PostfixCoawait)
 
 // CUDA/HIP Features
 FEATURE(cuda_noinline_keyword, LangOpts.CUDA)

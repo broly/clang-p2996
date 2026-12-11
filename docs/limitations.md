@@ -20,3 +20,11 @@ Format: **what** — why — workaround (if any).
 | EP-8 | Only `std::optional`, `std::expected` (by name, in `std`) and types with a `std::try_traits` specialization. Pointers are not dereferenced unless the user specializes `try_traits<T*>`. | No natural failure value for a pointer. | Specialize `std::try_traits`. |
 | EP-9 | The failure value of a `try_traits` residual must convert to the function's return type. | It is `return`ed (or `co_return`ed). | Give the return type a converting constructor. |
 | EP-10 | Tooling that does not run this compiler (upstream clangd, IDEs, UnrealHeaderTool) does not parse `??`. | Front-end extension. | Use this compiler's clangd; keep `??` out of headers parsed by such tools. |
+
+## Postfix `co_await` `e.co_await` (`-fpostfix-coawait`, [docs](postfix-coawait.md))
+
+| # | Limitation | Why | Workaround |
+|---|---|---|---|
+| PC-1 | Only `.co_await`; `p->co_await` is not accepted. | Deliberate: the operand of `co_await` is the object, not a pointer to it. | `(*p).co_await`. |
+| PC-2 | Needs coroutines enabled (C++20, or `-fcoroutines-ts`). | `co_await` is a keyword only then. | — |
+| PC-4 | Tooling that does not run this compiler (upstream clangd, IDEs) will not parse `e.co_await`. | Front-end extension. | Use this compiler's clangd. |

@@ -16,6 +16,7 @@ extra flags the compiler behaves like the upstream fork.
 | Metaclasses, `class(M) C { ... }` (P0707-style), built on reflection and member injection | `-fmetaclasses` (requires `-freflection`) | experimental, usable | [docs/metaclasses.md](docs/metaclasses.md) |
 | Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | [docs/metaclasses.md](docs/metaclasses.md) |
 | Error propagation operator `e??` for `std::optional` and `std::expected` | `-ferror-propagation` (name provisional) | prototype | [docs/error-propagation.md](docs/error-propagation.md) |
+| Postfix `co_await`, `expr.co_await` | `-fpostfix-coawait` | prototype | [docs/postfix-coawait.md](docs/postfix-coawait.md) |
 
 Known limitations of the fork's own features are collected in [docs/limitations.md](docs/limitations.md).
 

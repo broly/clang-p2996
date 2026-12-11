@@ -3621,6 +3621,11 @@ defm entity_proxy_reflection : BoolFOption<"entity-proxy-reflection",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Enable proposed reflection of entity proxies as described by P3XYZ">,
   NegFlag<SetFalse>>;
+defm postfix_coawait : BoolFOption<"postfix-coawait",
+  LangOpts<"PostfixCoawait">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Enable the experimental postfix form 'expr.co_await' of the co_await operator">,
+  NegFlag<SetFalse>>;
 defm metaclasses : BoolFOption<"metaclasses",
   LangOpts<"Metaclasses">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

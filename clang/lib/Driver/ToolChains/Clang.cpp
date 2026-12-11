@@ -7427,6 +7427,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // -ferror-propagation is likewise off by default.
   Args.addOptInFlag(CmdArgs, options::OPT_ferror_propagation,
                     options::OPT_fno_error_propagation);
+  // -fpostfix-coawait is likewise off by default.
+  Args.addOptInFlag(CmdArgs, options::OPT_fpostfix_coawait,
+                    options::OPT_fno_postfix_coawait);
   // -freflection-latest is likewise off by default.
   Args.addOptInFlag(CmdArgs, options::OPT_freflection_latest,
                     options::OPT_fno_reflection_latest);
