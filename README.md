@@ -17,6 +17,8 @@ extra flags the compiler behaves like the upstream fork.
 | Code injection with token sequences `^^{ ... }`, `\(e)`, `\id(...)`, `\tokens(t)`, `queue_injection`, `queue_injection_after_class` (P3294-style) | `-fmetaclasses` | experimental | [docs/metaclasses.md](docs/metaclasses.md) |
 | Error propagation operator `e??` for `std::optional` and `std::expected` | `-ferror-propagation` (name provisional) | prototype | [docs/error-propagation.md](docs/error-propagation.md) |
 
+Known limitations of the fork's own features are collected in [docs/limitations.md](docs/limitations.md).
+
 On top of that the fork carries bug fixes that are independent of any feature (Microsoft ABI
 mangling of reflections used as template arguments, `ASTWriter` robustness when modules are
 combined with reflection, a CodeGen `EmitDeferred` crash, a `<meta>` library fix). They live on
