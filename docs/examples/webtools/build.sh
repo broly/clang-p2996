@@ -7,7 +7,7 @@ CLANG="${CLANG:-clang++}"
 OPT="-O1"
 progs=()
 for a in "$@"; do case "$a" in -O*) OPT="$a";; *) progs+=("$a");; esac; done
-[ ${#progs[@]} -eq 0 ] && progs=(gateway fetch_tool config_lint)
+[ ${#progs[@]} -eq 0 ] && progs=(gateway fetch_tool config_lint chains pulse)
 mkdir -p build
 for p in "${progs[@]}"; do
   echo "== $p"

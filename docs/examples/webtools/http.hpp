@@ -43,6 +43,8 @@ struct Status {
 inline const char *reason(int code) {
   switch (code) {
   case 200: return "OK";
+  case 401: return "Unauthorized";
+  case 403: return "Forbidden";
   case 404: return "Not Found";
   case 502: return "Bad Gateway";
   case 503: return "Service Unavailable";

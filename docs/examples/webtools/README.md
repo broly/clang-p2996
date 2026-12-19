@@ -1,6 +1,6 @@
 # webtools — примеры для `??` и `.co_await`
 
-Три программы, которые показывают новые возможности форка на «настоящих» задачах:
+Пять программ, которые показывают новые возможности форка на «настоящих» задачах:
 корутины, асинхронный сетевой ввод-вывод, `std::expected`, цепочки операций и
 цепочки ошибок в стиле `anyhow`.
 
@@ -8,6 +8,8 @@
 |---|---|
 | `gateway.cpp` | «Backend for frontend»: четыре мок-микросервиса и шлюз, который их опрашивает цепочкой `get_json(...).co_await??`, параллельно (`when_all`) собирает данные по строкам заказа и превращает ошибку любого шага в осмысленный HTTP-ответ. Всё в одном процессе, на одном event loop (epoll). |
 | `fetch_tool.cpp` | Параллельный загрузчик: манифест → пул воркеров → скачивание с ретраями и экспоненциальной паузой → проверка размера и контрольной суммы. Один из файлов нестабилен (503 дважды), один недоступен совсем. |
+| `chains.cpp` | Вертикальные цепочки в стиле Rust: `api.login(..).context(..).co_await??.profile().co_await??.organization().co_await??.repo(..).co_await??.ci().co_await??`. Три сценария: глубокая асинхронная цепочка (6 вариантов успеха/сбоя на разных шагах), смешанная цепочка из асинхронных и обычных шагов (`.download().co_await??.verify()??.install(..)??`) и параллельные цепочки по репозиториям. |
+| `pulse.cpp` | Утилита-сводка по городам: геокодинг → прогноз → курс валюты, города запрашиваются параллельно, результат печатается деревом; город, который не получился, остаётся веткой с цепочкой ошибки (на каком шаге и почему). Данные с мок-сервиса в том же процессе. |
 | `config_lint.cpp` | Линтер JSON-конфигов без корутин: `??` на трёх видах операндов — `json::Ref` (через `std::try_traits`), `std::optional` и `anyhow::Result`; сообщения об ошибках содержат путь (`in "upstreams": upstreams[1]: expected host:port`). |
 
 Общие заголовки: `aio.hpp` (Task, epoll, таймеры, сокеты, `when_all`), `http.hpp`
@@ -17,6 +19,25 @@
 Сетевая часть работает через loopback, интернет не нужен.
 
 ## Как выглядит код
+
+Вертикальная цепочка (`pulse.cpp`):
+
+```c++
+Report report = api
+    .geocode(name)
+    .context("looking the city up")
+    .co_await??
+    .with_forecast()
+    .context("fetching the forecast")
+    .co_await??
+    .with_rate()
+    .context("fetching the exchange rate")
+    .co_await??;
+```
+`.context("...")` — метод `Task<Result<T>>` (аналог `.await.context(...)?` в Rust), он ставится
+перед `.co_await`. clang-format эти цепочки переформатирует: оборачивайте их в
+`// clang-format off` / `on`.
+
 
 ```c++
 // gateway.cpp: пять последовательных шагов, любая ошибка выходит из функции
@@ -103,9 +124,40 @@ bad-upstream   in "upstreams": upstreams[1]: expected host:port
 broken         not valid JSON: expected '"' at offset 22
 ```
 
+```bash
+build/chains
+build/pulse                       # все города по умолчанию
+build/pulse Berlin "New York" Atlantis
+```
+`pulse` печатает так (прогноз синтетический, это мок; курсы и города фиксированы):
+```
+pulse: 7 cities in 137 ms
+├─ Berlin (DE)
+│  ├─ now: 1°C, rain
+│  ├─ forecast
+│  │  ├─ Mon    3° /  -1°  snow
+│  │  └─ ...
+│  └─ 100 USD = 92.0 EUR
+├─ ✗ Cairo
+│  └─ fetching the exchange rate
+│     └─ GET :45401/rates?to=EGP
+│        └─ HTTP 404 no rate for EGP
+├─ ✗ Oslo
+│  └─ fetching the forecast
+│     └─ GET :45401/forecast?lat=59.9&lon=10.7
+│        └─ HTTP 503 forecast backend is down
+└─ ✗ Atlantis
+   └─ looking the city up
+      └─ ...
+```
+
+Настоящие API (погода, валюты) эти программы не опрашивают: HTTP-клиент здесь умеет только
+открытый HTTP на loopback, без TLS. Чтобы подключить реальный сервис, нужен HTTPS (например,
+через libcurl или OpenSSL), а код цепочек останется прежним.
+
 ## Что проверено
 
-Все три программы собраны и запущены на -O0, -O1 и -O2, под valgrind (`-O0`): ошибок
+Все пять программ собраны и запущены на -O0, -O1 и -O2, под valgrind (`-O0`): ошибок
 памяти нет. Нагрузочных и сетевых тестов вне loopback не было. Время в выводах
 зависит от машины.
 
@@ -132,5 +184,5 @@ broken         not valid JSON: expected '"' at offset 22
 webtools/
   README.md  build.sh
   anyhow.hpp aio.hpp json.hpp http.hpp
-  gateway.cpp fetch_tool.cpp config_lint.cpp
+  gateway.cpp fetch_tool.cpp config_lint.cpp chains.cpp pulse.cpp
 ```

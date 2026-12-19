@@ -88,6 +88,7 @@ inline IoContext &io() { return IoContext::get(); }
 
 template <class T> class Task;
 namespace detail {
+template <class U> Task<Result<U>> add_context(Task<Result<U>> t, std::string c);
 struct FinalAwaiter {
   bool await_ready() noexcept { return false; }
   template <class P> std::coroutine_handle<> await_suspend(std::coroutine_handle<P> h) noexcept {
@@ -125,10 +126,23 @@ public:
   };
   Awaiter operator co_await() && noexcept { return {h_}; }
 
+  // Rust's `.await.context("...")?`, written before the await:
+  //   step().context("doing the step").co_await??
+  // Only for Task<Result<U>>; the message is added when the task fails.
+  auto context(std::string c) && { return detail::add_context(std::move(*this), std::move(c)); }
+
 private:
   explicit Task(handle h) : h_(h) {}
   handle h_;
 };
+
+namespace detail {
+template <class U> Task<Result<U>> add_context(Task<Result<U>> t, std::string c) {
+  auto r = co_await std::move(t);
+  if (!r) co_return std::unexpected(r.error().context(std::move(c)));
+  co_return r;
+}
+} // namespace detail
 
 // Fire and forget: starts immediately, destroys itself at the end.
 struct Detached {
